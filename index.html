@@ -1,0 +1,3722 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PulseHub — Clips, Gaming Activity &amp; Hybrid Messaging</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons UMD -->
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #09090b;
+      color: #f4f4f5;
+      overscroll-behavior-y: none;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(161, 161, 170, 0.25);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(217, 70, 239, 0.5);
+    }
+    @keyframes heartPop {
+      0% { transform: scale(0.4); opacity: 0; }
+      35% { transform: scale(1.25); opacity: 1; }
+      70% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(1.4); opacity: 0; }
+    }
+    .animate-heart-pop {
+      animation: heartPop 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .animate-spin-slow {
+      animation: spinSlow 6s linear infinite;
+    }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 antialiased selection:bg-fuchsia-600 selection:text-white">
+  <!-- Main Application Root Container -->
+  <div id="app" class="h-[100dvh] w-full flex flex-col overflow-hidden"></div>
+
+  <!-- Global Toast Banner -->
+  <div id="toast-container" class="fixed bottom-16 md:bottom-6 left-1/2 -translate-x-1/2 z-[100] pointer-events-none hidden">
+    <div id="toast-text" class="px-4 py-2 rounded-full bg-zinc-900/95 border border-fuchsia-500/40 text-xs font-semibold text-white shadow-2xl backdrop-blur-md"></div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // ======================================================================
+      // 1. PURE SYNCHRONOUS SHA-256 HASHING (0ms, ZERO ASYNC HANGS)
+      // ======================================================================
+      function sha256Sync(ascii) {
+        function rightRotate(value, amount) {
+          return (value >>> amount) | (value << (32 - amount));
+        }
+        const mathPow = Math.pow;
+        const maxWord = mathPow(2, 32);
+        let result = '';
+        const words = [];
+        const asciiBitLength = ascii.length * 8;
+        const hash = [];
+        const k = [];
+        let primeCounter = 0;
+
+        const isComposite = {};
+        for (let candidate = 2; primeCounter < 64; candidate++) {
+          if (!isComposite[candidate]) {
+            for (let i = 0; i < 313; i += candidate) {
+              isComposite[i] = candidate;
+            }
+            hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
+            k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+          }
+        }
+
+        ascii += '\x80';
+        while ((ascii.length % 64) - 56) ascii += '\x00';
+        for (let i = 0; i < ascii.length; i++) {
+          const j = ascii.charCodeAt(i);
+          words[i >> 2] |= j << (((3 - i) % 4) * 8);
+        }
+        words[words.length] = (asciiBitLength / maxWord) | 0;
+        words[words.length] = asciiBitLength;
+
+        for (let j = 0; j < words.length; ) {
+          const w = words.slice(j, (j += 16));
+          const oldHash = hash.slice(0);
+          for (let i = 0; i < 64; i++) {
+            const w15 = w[i - 15];
+            const w2 = w[i - 2];
+            const a = hash[0];
+            const e = hash[4];
+            const temp1 =
+              hash[7] +
+              (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+              ((e & hash[5]) ^ (~e & hash[6])) +
+              k[i] +
+              (w[i] =
+                i < 16
+                  ? w[i]
+                  : (w[i - 16] +
+                      (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+                      w[i - 7] +
+                      (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) |
+                    0);
+            const temp2 =
+              (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+              ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+            hash.unshift((temp1 + temp2) | 0);
+            hash[4] = (hash[4] + temp1) | 0;
+            hash.pop();
+          }
+          for (let i = 0; i < 8; i++) {
+            hash[i] = (hash[i] + oldHash[i]) | 0;
+          }
+        }
+        for (let i = 0; i < 8; i++) {
+          for (let j = 3; j + 1; j--) {
+            const b = (hash[i] >> (j * 8)) & 255;
+            result += (b < 16 ? '0' : '') + b.toString(16);
+          }
+        }
+        return result;
+      }
+
+      // ======================================================================
+      // 2. CONSTANTS, ESCAPE HELPERS & STORAGE ENGINE
+      // ======================================================================
+      const ADMIN_EMAIL = 'tari.granville@outlook.com';
+      const ADMIN_DEFAULT_HASH = sha256Sync('Gamer2020!');
+      const STORAGE_PREFIX = 'pulsehub_html_v1_';
+
+      const DEFAULT_AVATAR =
+        'data:image/svg+xml;utf8,' +
+        encodeURIComponent(
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+            <defs>
+              <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#c026d3"/>
+                <stop offset="100%" stop-color="#4f46e5"/>
+              </linearGradient>
+            </defs>
+            <rect width="120" height="120" rx="60" fill="url(#g)"/>
+            <circle cx="60" cy="46" r="20" fill="#fff" fill-opacity="0.92"/>
+            <path d="M24 104c6-20 22-30 36-30s30 10 36 30" fill="#fff" fill-opacity="0.92"/>
+          </svg>`
+        );
+
+      const DEFAULT_BANNER =
+        'data:image/svg+xml;utf8,' +
+        encodeURIComponent(
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 260">
+            <defs>
+              <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#1e1b4b"/>
+                <stop offset="50%" stop-color="#701a75"/>
+                <stop offset="100%" stop-color="#0f172a"/>
+              </linearGradient>
+            </defs>
+            <rect width="800" height="260" fill="url(#bg)"/>
+            <circle cx="650" cy="60" r="140" fill="#d946ef" fill-opacity="0.18"/>
+            <circle cx="160" cy="210" r="160" fill="#6366f1" fill-opacity="0.22"/>
+          </svg>`
+        );
+
+      const DEFAULT_CHANNELS = [
+        { id: 'ch_general', name: 'general', description: 'Main community hangout, clips, and live gaming chat' },
+        { id: 'ch_clips', name: 'clips-and-memes', description: 'Drop your best gaming highlights, GIFs, and reactions' },
+        { id: 'ch_lfg', name: 'lfg-gaming', description: 'Find Xbox, PlayStation & Steam teammates right now' },
+        { id: 'ch_announcements', name: 'announcements', description: 'Platform updates & community events' }
+      ];
+
+      const CURATED_GIFS = [
+        {
+          id: 'gif_gg',
+          title: 'GG Victory Gaming',
+          tags: 'gg victory win gaming hype',
+          url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExaG5tZ2V5Y2d6NXh3OWF5b3F2Y3A0eTh1MWR0M295MWM5ZzV5eCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/3o7abKhOpu0NwenH3O/giphy.gif'
+        },
+        {
+          id: 'gif_hype',
+          title: 'Lets Go Hype',
+          tags: 'lets go hype excited celebrate',
+          url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExN2x0aDR0N2R0eWN5dG5yNnI4b3ZqejF4Z2N5ZndpNGd4ZDN0eCZlcD12MV9naWZzX3NlYXJjaCZjdD1n/artj92V8o75VPL7AeQ/giphy.gif'
+        },
+        {
+          id: 'gif_mindblown',
+          title: 'Mind Blown Clip',
+          tags: 'mind blown wow shocked insane',
+          url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExdDFqN3p2Z2d0aWZ6Z2d0aWZ6Z2d0aWZ6Z2d0aWZ6Z2d0aWZ6JmVwPXYxX2dpZnNfc2VhcmNoJmN0PWc/26ufdipQqU2lhNA4g/giphy.gif'
+        },
+        {
+          id: 'gif_gamer',
+          title: 'Locked In Gamer',
+          tags: 'gamer controller focus clutch',
+          url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExM2V4am5uM2V4am5uM2V4am5uM2V4am5uM2V4am5uM2V4am5uJmVwPXYxX2dpZnNfc2VhcmNoJmN0PWc/LmNwrBhejkK9EFP504/giphy.gif'
+        },
+        {
+          id: 'gif_fire',
+          title: 'This Is Fire',
+          tags: 'fire lit flame hot',
+          url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExN3N5N3N5N3N5N3N5N3N5N3N5N3N5N3N5N3N5N3N5N3N5N3N5JmVwPXYxX2dpZnNfc2VhcmNoJmN0PWc/Lopx9eUi34rbq/giphy.gif'
+        },
+        {
+          id: 'gif_laugh',
+          title: 'LOL Funny Reaction',
+          tags: 'lol laugh funny haha',
+          url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExOXA4OXA4OXA4OXA4OXA4OXA4OXA4OXA4OXA4OXA4OXA4OXA4JmVwPXYxX2dpZnNfc2VhcmNoJmN0PWc/10JhviFuU2gWD6/giphy.gif'
+        },
+        {
+          id: 'gif_salute',
+          title: 'Respect Salute',
+          tags: 'respect salute ggwp',
+          url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNHY5NHY5NHY5NHY5NHY5NHY5NHY5NHY5NHY5NHY5NHY5NHY5JmVwPXYxX2dpZnNfc2VhcmNoJmN0PWc/l4pMattUYTTM7qpIk/giphy.gif'
+        },
+        {
+          id: 'gif_cyber',
+          title: 'Neon Cyberpunk Loop',
+          tags: 'cyberpunk neon synthwave banner loop',
+          url: 'https://media.giphy.com/media/v1.Y2lkPTc5MGI3NjExNnU2NnU2NnU2NnU2NnU2NnU2NnU2NnU2NnU2NnU2NnU2NnU2JmVwPXYxX2dpZnNfc2VhcmNoJmN0PWc/3o7aD2saalBwwftBIY/giphy.gif'
+        }
+      ];
+
+      const SAMPLE_CLIP_URLS = [
+        {
+          label: 'Neon Arcade Action (MP4)',
+          url: 'https://assets.mixkit.co/videos/preview/mixkit-gamer-playing-video-games-in-a-dark-room-43528-large.mp4'
+        },
+        {
+          label: 'Cyber City Night Drive (MP4)',
+          url: 'https://assets.mixkit.co/videos/preview/mixkit-driving-through-a-neon-lit-city-at-night-42921-large.mp4'
+        },
+        {
+          label: 'Esports Arena Setup (MP4)',
+          url: 'https://assets.mixkit.co/videos/preview/mixkit-hands-of-a-gamer-playing-on-a-controller-43532-large.mp4'
+        }
+      ];
+
+      function esc(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function loadLocal(key, fallback) {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_PREFIX + key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function saveLocal(key, val) {
+        try {
+          window.localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(val));
+        } catch (e) {}
+      }
+
+      function formatRelTime(ts) {
+        if (!ts) return 'just now';
+        const diff = Math.max(1, Math.floor((Date.now() - ts) / 1000));
+        if (diff < 60) return diff + 's';
+        if (diff < 3600) return Math.floor(diff / 60) + 'm';
+        if (diff < 86400) return Math.floor(diff / 3600) + 'h';
+        return Math.floor(diff / 86400) + 'd';
+      }
+
+      function compressImageFile(file, maxDim = 960, quality = 0.82) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              let { width, height } = img;
+              if (width > maxDim || height > maxDim) {
+                if (width > height) {
+                  height = Math.round((height * maxDim) / width);
+                  width = maxDim;
+                } else {
+                  width = Math.round((width * maxDim) / height);
+                  height = maxDim;
+                }
+              }
+              canvas.width = width;
+              canvas.height = height;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, width, height);
+              resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.onerror = () => resolve(ev.target.result);
+            img.src = ev.target.result;
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function readFileAsDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = (ev) => resolve(ev.target.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function showToast(msg) {
+        const box = document.getElementById('toast-container');
+        const txt = document.getElementById('toast-text');
+        if (!box || !txt) return;
+        txt.textContent = msg;
+        box.classList.remove('hidden');
+        clearTimeout(window.__toastTimer);
+        window.__toastTimer = setTimeout(() => {
+          box.classList.add('hidden');
+        }, 3200);
+      }
+
+      // ======================================================================
+      // 3. APPLICATION STATE & ZERO-BOT ADMIN SEED HYDRATION
+      // ======================================================================
+      function hydrateInitialUsers() {
+        let users = loadLocal('users', []);
+        if (!Array.isArray(users)) users = [];
+        const adminIdx = users.findIndex((u) => (u.email || '').toLowerCase() === ADMIN_EMAIL);
+        if (adminIdx === -1) {
+          users.unshift({
+            id: 'user_admin_itsmistert',
+            email: ADMIN_EMAIL,
+            passwordHash: ADMIN_DEFAULT_HASH,
+            displayName: 'ItsMisterT',
+            username: 'itsmistert',
+            bio: 'Founder & Lead Admin of PulseHub. Gaming, clips & community.',
+            avatar: DEFAULT_AVATAR,
+            bannerUrl: DEFAULT_BANNER,
+            bannerType: 'image',
+            bannerLive: true,
+            verified: true,
+            presence: 'Online',
+            followers: [],
+            following: [],
+            gaming: {
+              xbox: '',
+              psn: '',
+              steam: '',
+              currentGame: '',
+              activePlatform: '',
+              lastCheckedAt: 0
+            },
+            createdAt: Date.now()
+          });
+        } else {
+          users[adminIdx] = {
+            ...users[adminIdx],
+            email: ADMIN_EMAIL,
+            passwordHash: ADMIN_DEFAULT_HASH,
+            displayName: users[adminIdx].displayName || 'ItsMisterT',
+            username: users[adminIdx].username || 'itsmistert',
+            verified: true
+          };
+        }
+        saveLocal('users', users);
+        return users;
+      }
+
+      let initialKeep = true;
+      let initialSessionUser = '';
+      try {
+        const pers = window.localStorage.getItem('pulsehub_html_session_persistent');
+        const temp = window.sessionStorage.getItem('pulsehub_html_session_temp');
+        if (pers) {
+          initialKeep = true;
+          initialSessionUser = pers;
+        } else if (temp) {
+          initialKeep = false;
+          initialSessionUser = temp;
+        }
+      } catch (e) {}
+
+      const state = {
+        users: hydrateInitialUsers(),
+        posts: loadLocal('posts', []),
+        stories: loadLocal('stories', []),
+        messages: loadLocal('messages', []),
+        channels: loadLocal('channels', DEFAULT_CHANNELS),
+        groupChats: loadLocal('group_chats', []),
+        supportChats: loadLocal('support_chats', []),
+        squads: loadLocal('squads', []),
+        notifications: loadLocal('notifications', []),
+        announcement: loadLocal('announcement', null),
+
+        keepSignedIn: initialKeep,
+        currentUserId: initialSessionUser,
+        activeTab: 'clips', // 'clips' | 'feed' | 'chat' | 'profile' | 'admin'
+        viewedProfileId: '',
+
+        // Auth UI
+        authMode: 'login',
+        authEmail: '',
+        authPassword: '',
+        authDisplayName: '',
+        authUsername: '',
+        showPassword: false,
+        authError: '',
+        forgotModalOpen: false,
+        forgotEmail: '',
+        forgotMessage: '',
+
+        // TikTok Clips UI
+        clipsFilter: 'foryou',
+        clipsMuted: true,
+        clipsSpeed: 1,
+        clipsClearMode: false,
+        activeCommentPostId: '',
+        commentText: '',
+        commentGifUrl: '',
+        soundDrawerPostId: '',
+        duetSourcePostId: '',
+
+        // Composer Modal
+        composerOpen: false,
+        composerIsClip: false,
+        composerText: '',
+        composerMediaUrl: '',
+        composerMediaType: 'none',
+        composerSoundTitle: '',
+
+        // Feed Filter & Stories
+        feedFilter: 'all',
+        storyCreatorOpen: false,
+        storyMediaType: 'text',
+        storyText: '',
+        storyMediaUrl: '',
+        viewingStoryId: '',
+        storyReplyText: '',
+
+        // Hybrid Messaging (Channels + Group Chats + DMs)
+        chatMode: 'channel', // 'channel' | 'group' | 'dm'
+        selectedChannelId: 'ch_general',
+        selectedGroupId: '',
+        selectedDmUserId: '',
+        chatInput: '',
+        chatMediaUrl: '',
+        chatMediaType: 'none',
+        chatAudioDuration: 0,
+        replyingToMsgId: '',
+        isRecordingVoice: false,
+        recordingSeconds: 0,
+
+        // Channel & Group Modals
+        newChannelModalOpen: false,
+        newChannelName: '',
+        newChannelDesc: '',
+        newGroupModalOpen: false,
+        newGroupName: '',
+        newGroupIcon: '🎮',
+        newGroupColor: 'from-fuchsia-600 to-indigo-600',
+        newGroupMemberIds: [],
+        newGroupMemberSearch: '',
+        groupInfoOpen: false,
+        addMemberSearch: '',
+        editingGroupName: '',
+
+        // Squad LFG Modal
+        squadModalOpen: false,
+        squadTargetScope: 'feed',
+        squadPlatform: 'Cross-Play',
+        squadGame: '',
+        squadMaxPlayers: 4,
+        squadVoiceTag: 'Mic On • Ranked',
+        squadNote: '',
+
+        // Profile & Real Gaming Activity Check
+        editingProfile: false,
+        editDisplayName: '',
+        editBio: '',
+        editAvatar: '',
+        editBannerUrl: '',
+        editBannerType: 'image',
+        editBannerLive: false,
+        gamingModalOpen: false,
+        xboxInput: '',
+        psnInput: '',
+        steamInput: '',
+        selectedPlatform: 'Steam',
+        presenceInput: 'In-Game',
+        gameSearchQuery: '',
+        gameSearchResults: [],
+        selectedGameTitle: '',
+        checkingActivity: false,
+        activityCheckStatus: '',
+
+        // Notifications, Admin & GIF Modal
+        notifDrawerOpen: false,
+        adminResetTargetId: '',
+        adminNewPassword: '',
+        adminAnnouncementText: '',
+        gifTarget: '', // 'composer' | 'chat' | 'comment' | 'banner' | 'story'
+        gifQuery: '',
+        customGifUrl: ''
+      };
+
+      let mediaRecorder = null;
+      let audioChunks = [];
+      let recordInterval = null;
+      let videoObserver = null;
+
+      function getCurrentUser() {
+        return state.users.find((u) => u.id === state.currentUserId) || null;
+      }
+
+      function isCurrentUserAdmin() {
+        const u = getCurrentUser();
+        return Boolean(u && (u.email || '').toLowerCase() === ADMIN_EMAIL);
+      }
+
+      function syncSessionStorage() {
+        try {
+          if (!state.currentUserId) {
+            window.localStorage.removeItem('pulsehub_html_session_persistent');
+            window.sessionStorage.removeItem('pulsehub_html_session_temp');
+            return;
+          }
+          if (state.keepSignedIn) {
+            window.localStorage.setItem('pulsehub_html_session_persistent', state.currentUserId);
+            window.sessionStorage.removeItem('pulsehub_html_session_temp');
+          } else {
+            window.sessionStorage.setItem('pulsehub_html_session_temp', state.currentUserId);
+            window.localStorage.removeItem('pulsehub_html_session_persistent');
+          }
+        } catch (e) {}
+      }
+
+      function pushNotification(targetUserId, type, text, targetTab = 'feed') {
+        const me = getCurrentUser();
+        if (!targetUserId || (me && targetUserId === me.id)) return;
+        state.notifications.unshift({
+          id: 'notif_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          userId: targetUserId,
+          type,
+          text,
+          targetTab,
+          read: false,
+          createdAt: Date.now()
+        });
+        state.notifications = state.notifications.slice(0, 60);
+        saveLocal('notifications', state.notifications);
+      }
+
+      function triggerMentions(rawText, targetTab = 'feed') {
+        const me = getCurrentUser();
+        if (!rawText || !me) return;
+        const matches = rawText.match(/@([a-zA-Z0-9_]+)/g);
+        if (!matches) return;
+        matches.forEach((tag) => {
+          const uname = tag.slice(1).toLowerCase();
+          const found = state.users.find((u) => (u.username || '').toLowerCase() === uname);
+          if (found && found.id !== me.id) {
+            pushNotification(
+              found.id,
+              'mention',
+              `@${me.username} mentioned you: "${rawText.slice(0, 60)}"`,
+              targetTab
+            );
+          }
+        });
+      }
+
+      // ======================================================================
+      // 4. SCROLL-TRIGGERED VIDEO AUTOPLAY (INTERSECTION OBSERVER)
+      // ======================================================================
+      function bindScrollAutoplayVideos() {
+        if (videoObserver) {
+          videoObserver.disconnect();
+        }
+        const videos = document.querySelectorAll('video[data-scroll-autoplay="true"]');
+        if (!videos.length) return;
+
+        videoObserver = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              const vid = entry.target;
+              if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+                vid.playbackRate = state.clipsSpeed || 1;
+                const p = vid.play();
+                if (p && typeof p.catch === 'function') {
+                  p.catch(() => {
+                    vid.muted = true;
+                    vid.play().catch(() => {});
+                  });
+                }
+              } else {
+                vid.pause();
+              }
+            });
+          },
+          { threshold: [0.25, 0.6, 0.85] }
+        );
+
+        videos.forEach((v) => videoObserver.observe(v));
+      }
+
+      // ======================================================================
+      // 5. RENDER ENGINE
+      // ======================================================================
+      function render() {
+        const root = document.getElementById('app');
+        if (!root) return;
+
+        // Check #/admin route
+        if (window.location.hash === '#/admin' && isCurrentUserAdmin() && state.activeTab !== 'admin') {
+          state.activeTab = 'admin';
+        }
+
+        const me = getCurrentUser();
+        if (!me) {
+          root.innerHTML = renderAuthScreen();
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
+        const admin = isCurrentUserAdmin();
+        const myNotifs = state.notifications.filter((n) => n.userId === me.id);
+        const unreadCount = myNotifs.filter((n) => !n.read).length;
+
+        root.innerHTML = `
+          ${
+            state.announcement
+              ? `<div class="bg-gradient-to-r from-fuchsia-600 via-purple-600 to-indigo-600 text-white px-4 py-1.5 text-xs font-semibold flex items-center justify-between gap-2 shrink-0 z-30">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <i data-lucide="megaphone" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span class="truncate">${esc(state.announcement.text)}</span>
+                  </div>
+                  <button type="button" data-action="dismiss-announcement" class="p-0.5 hover:bg-white/20 rounded">
+                    <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>`
+              : ''
+          }
+
+          <!-- TOP HEADER -->
+          <header class="h-14 shrink-0 border-b border-zinc-800/90 bg-zinc-950/90 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 z-30">
+            <button type="button" data-nav="clips" class="flex items-center gap-2 text-left">
+              <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-fuchsia-600 to-indigo-600 flex items-center justify-center shadow">
+                <i data-lucide="flame" class="w-4 h-4 text-white"></i>
+              </div>
+              <span class="font-extrabold text-base tracking-tight text-white">PulseHub</span>
+            </button>
+
+            <!-- DESKTOP NAV -->
+            <nav class="hidden md:flex items-center gap-1 bg-zinc-900/90 p-1 rounded-2xl border border-zinc-800">
+              ${renderNavPill('clips', 'tv', 'Clips')}
+              ${renderNavPill('feed', 'compass', 'Feed')}
+              ${renderNavPill('chat', 'message-circle', 'Messages')}
+              ${renderNavPill('profile', 'user', 'Profile')}
+              ${
+                admin
+                  ? `<button type="button" data-nav="admin" class="px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+                      state.activeTab === 'admin'
+                        ? 'bg-amber-500 text-zinc-950'
+                        : 'text-amber-400 hover:bg-amber-500/10'
+                    }">
+                      <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+                      Admin
+                    </button>`
+                  : ''
+              }
+            </nav>
+
+            <!-- RIGHT ACTIONS -->
+            <div class="flex items-center gap-2">
+              <button type="button" data-action="open-composer" class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 text-xs font-bold text-white flex items-center gap-1 shadow">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Create</span>
+              </button>
+
+              <button type="button" data-action="open-notifications" class="relative p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white" aria-label="Notifications">
+                <i data-lucide="bell" class="w-4 h-4"></i>
+                ${
+                  unreadCount > 0
+                    ? `<span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-fuchsia-600 text-[10px] font-bold text-white flex items-center justify-center">${unreadCount}</span>`
+                    : ''
+                }
+              </button>
+
+              <button type="button" data-action="logout" class="p-2 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-rose-400" title="Sign Out">
+                <i data-lucide="log-out" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </header>
+
+          <!-- ACTIVE TAB VIEW -->
+          ${state.activeTab === 'clips' ? renderClipsView(me) : ''}
+          ${state.activeTab === 'feed' ? renderFeedView(me) : ''}
+          ${state.activeTab === 'chat' ? renderChatView(me) : ''}
+          ${state.activeTab === 'profile' ? renderProfileView(me) : ''}
+          ${state.activeTab === 'admin' && admin ? renderAdminView(me) : ''}
+
+          <!-- MOBILE BOTTOM NAV -->
+          <nav class="md:hidden fixed bottom-0 inset-x-0 h-14 bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800 flex items-center justify-around z-30">
+            ${renderMobileNavBtn('clips', 'tv', 'Clips')}
+            ${renderMobileNavBtn('feed', 'compass', 'Feed')}
+            ${renderMobileNavBtn('chat', 'message-circle', 'Chat')}
+            ${renderMobileNavBtn('profile', 'user', 'Profile')}
+            ${
+              admin
+                ? `<button type="button" data-nav="admin" class="flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+                    state.activeTab === 'admin' ? 'text-amber-400' : 'text-zinc-400'
+                  }">
+                    <i data-lucide="shield" class="w-5 h-5"></i>
+                    Admin
+                  </button>`
+                : ''
+            }
+          </nav>
+
+          <!-- MODALS -->
+          ${renderModals(me, admin)}
+        `;
+
+        if (window.lucide) window.lucide.createIcons();
+        bindScrollAutoplayVideos();
+
+        const chatBottom = document.getElementById('chat-bottom-anchor');
+        if (chatBottom) chatBottom.scrollIntoView({ behavior: 'auto' });
+      }
+
+      function renderNavPill(tabId, icon, label) {
+        const active = state.activeTab === tabId;
+        return `
+          <button type="button" data-nav="${tabId}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
+          active
+            ? 'bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-white'
+            : 'text-zinc-400 hover:text-white'
+        }">
+            <i data-lucide="${icon}" class="w-3.5 h-3.5"></i>
+            ${label}
+          </button>
+        `;
+      }
+
+      function renderMobileNavBtn(tabId, icon, label) {
+        const active = state.activeTab === tabId;
+        return `
+          <button type="button" data-nav="${tabId}" class="flex flex-col items-center gap-0.5 text-[10px] font-bold ${
+          active ? 'text-fuchsia-400' : 'text-zinc-400'
+        }">
+            <i data-lucide="${icon}" class="w-5 h-5"></i>
+            ${label}
+          </button>
+        `;
+      }
+
+      // ======================================================================
+      // 6. AUTHENTICATION SCREEN + FORGOT PASSWORD ADMIN MINI-CHAT
+      // ======================================================================
+      function renderAuthScreen() {
+        const threadForEmail = state.supportChats.filter(
+          (m) => m.userEmail === state.forgotEmail.trim().toLowerCase()
+        );
+
+        return `
+          <div class="min-h-[100dvh] bg-zinc-950 text-zinc-100 flex items-center justify-center p-4 relative overflow-y-auto">
+            <div class="w-full max-w-md bg-zinc-900/90 border border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10 space-y-6 my-auto">
+              <div class="text-center space-y-2">
+                <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-fuchsia-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-fuchsia-600/25">
+                  <i data-lucide="flame" class="w-8 h-8 text-white"></i>
+                </div>
+                <h1 class="text-2xl font-extrabold tracking-tight text-white">PulseHub</h1>
+                <p class="text-xs text-zinc-400">Vertical Clips • Live Gaming Activity • Hybrid Discord &amp; WhatsApp</p>
+              </div>
+
+              <div class="grid grid-cols-2 p-1 rounded-xl bg-zinc-950 border border-zinc-800">
+                <button type="button" data-action="auth-mode-login" class="py-2 text-xs font-bold rounded-lg transition ${
+                  state.authMode === 'login'
+                    ? 'bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }">Sign In</button>
+                <button type="button" data-action="auth-mode-register" class="py-2 text-xs font-bold rounded-lg transition ${
+                  state.authMode === 'register'
+                    ? 'bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-white'
+                    : 'text-zinc-400 hover:text-white'
+                }">Create Account</button>
+              </div>
+
+              <form id="auth-form" class="space-y-3.5">
+                ${
+                  state.authMode === 'register'
+                    ? `<div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label class="block text-[11px] font-medium text-zinc-400 mb-1">Display Name</label>
+                          <input type="text" id="auth-display-name" value="${esc(state.authDisplayName)}" placeholder="Alex Mercer" required class="w-full px-3 py-2.5 text-sm bg-zinc-950 text-white rounded-xl border border-zinc-800 focus:outline-none focus:border-fuchsia-500" />
+                        </div>
+                        <div>
+                          <label class="block text-[11px] font-medium text-zinc-400 mb-1">Username</label>
+                          <input type="text" id="auth-username" value="${esc(state.authUsername)}" placeholder="alexmercer" required class="w-full px-3 py-2.5 text-sm bg-zinc-950 text-white rounded-xl border border-zinc-800 focus:outline-none focus:border-fuchsia-500" />
+                        </div>
+                      </div>`
+                    : ''
+                }
+
+                <div>
+                  <label class="block text-[11px] font-medium text-zinc-400 mb-1">Email Address</label>
+                  <input type="email" id="auth-email" value="${esc(state.authEmail)}" placeholder="you@example.com" required class="w-full px-3.5 py-2.5 text-sm bg-zinc-950 text-white rounded-xl border border-zinc-800 focus:outline-none focus:border-fuchsia-500" />
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between mb-1">
+                    <label class="text-[11px] font-medium text-zinc-400">Password</label>
+                    ${
+                      state.authMode === 'login'
+                        ? `<button type="button" data-action="open-forgot" class="text-[11px] font-semibold text-fuchsia-400 hover:text-fuchsia-300">Forgot password?</button>`
+                        : ''
+                    }
+                  </div>
+                  <div class="relative">
+                    <input type="${state.showPassword ? 'text' : 'password'}" id="auth-password" value="${esc(state.authPassword)}" placeholder="••••••••" required class="w-full px-3.5 pr-10 py-2.5 text-sm bg-zinc-950 text-white rounded-xl border border-zinc-800 focus:outline-none focus:border-fuchsia-500" />
+                    <button type="button" data-action="toggle-show-password" class="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300">
+                      <i data-lucide="${state.showPassword ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+                    </button>
+                  </div>
+                </div>
+
+                ${
+                  state.authError
+                    ? `<div class="rounded-xl bg-rose-950/60 border border-rose-500/40 px-3.5 py-2.5 text-xs text-rose-200 flex items-start gap-2">
+                        <i data-lucide="shield-alert" class="w-4 h-4 text-rose-400 shrink-0 mt-0.5"></i>
+                        <span>${esc(state.authError)}</span>
+                      </div>`
+                    : ''
+                }
+
+                <!-- KEEP ME SIGNED IN CHECKBOX -->
+                <label class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-zinc-950/80 border border-zinc-800/90 cursor-pointer hover:border-zinc-700 transition select-none">
+                  <div class="flex items-center gap-2.5">
+                    <input type="checkbox" id="auth-keep-signed-in" ${state.keepSignedIn ? 'checked' : ''} class="w-4 h-4 rounded border-zinc-700 bg-zinc-900 text-fuchsia-600 focus:ring-fuchsia-500" />
+                    <div>
+                      <span class="text-xs font-semibold text-zinc-200 block">Keep me signed in</span>
+                      <span class="text-[10px] text-zinc-500 block">${
+                        state.keepSignedIn
+                          ? 'Stay logged in across browser restarts'
+                          : 'Temporary session — signs out when tab closes'
+                      }</span>
+                    </div>
+                  </div>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    state.keepSignedIn
+                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                      : 'bg-zinc-800 text-zinc-400'
+                  }">${state.keepSignedIn ? 'ON' : 'OFF'}</span>
+                </label>
+
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 text-sm font-semibold text-white shadow-lg shadow-fuchsia-600/20 transition">
+                  ${state.authMode === 'login' ? 'Sign In to PulseHub' : 'Create Account'}
+                </button>
+              </form>
+            </div>
+
+            ${
+              state.forgotModalOpen
+                ? `<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+                    <div class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[82dvh]">
+                      <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between bg-zinc-900/70">
+                        <div class="flex items-center gap-2">
+                          <i data-lucide="shield" class="w-4 h-4 text-fuchsia-400"></i>
+                          <div>
+                            <h3 class="text-xs font-bold text-white">Admin Password Reset Support</h3>
+                            <p class="text-[10px] text-zinc-400">Private chat with ItsMisterT (${ADMIN_EMAIL})</p>
+                          </div>
+                        </div>
+                        <button type="button" data-action="close-forgot" class="p-1 text-zinc-400 hover:text-white">
+                          <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                      </div>
+                      <div class="p-3 border-b border-zinc-800">
+                        <input type="email" id="forgot-email-input" value="${esc(state.forgotEmail)}" placeholder="Enter your registered account email..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                      </div>
+                      <div class="p-3 flex-1 overflow-y-auto space-y-2 min-h-[150px]">
+                        ${
+                          threadForEmail.length === 0
+                            ? `<p class="text-xs text-zinc-500 text-center py-6">Send a message below to request a manual password reset from the Admin.</p>`
+                            : threadForEmail
+                                .map(
+                                  (m) => `
+                                <div class="flex flex-col max-w-[82%] rounded-2xl px-3 py-2 text-xs ${
+                                  m.senderRole === 'admin'
+                                    ? 'bg-indigo-600/25 border border-indigo-500/40 text-indigo-100 self-start'
+                                    : 'bg-fuchsia-600/25 border border-fuchsia-500/40 text-white self-end ml-auto'
+                                }">
+                                  <span class="text-[10px] font-bold opacity-75 mb-0.5">${
+                                    m.senderRole === 'admin' ? 'Admin (ItsMisterT)' : 'You'
+                                  }</span>
+                                  <p>${esc(m.text)}</p>
+                                </div>`
+                                )
+                                .join('')
+                        }
+                      </div>
+                      <form id="forgot-form" class="p-3 border-t border-zinc-800 flex items-center gap-2">
+                        <input type="text" id="forgot-msg-input" value="${esc(state.forgotMessage)}" placeholder="Message Admin for password reset..." class="flex-1 px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                        <button type="submit" class="p-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white">
+                          <i data-lucide="send" class="w-4 h-4"></i>
+                        </button>
+                      </form>
+                    </div>
+                  </div>`
+                : ''
+            }
+          </div>
+        `;
+      }
+
+      // ======================================================================
+      // 7. TAB 1: TIKTOK-STYLE FULLSCREEN VERTICAL CLIPS VIEW
+      // ======================================================================
+      function renderClipsView(me) {
+        let clips = state.posts.filter((p) => p.isClip || p.mediaType === 'video' || Boolean(p.duetOf));
+        if (state.clipsFilter === 'following') {
+          const followingSet = new Set(me.following || []);
+          clips = clips.filter((p) => followingSet.has(p.authorId) || p.authorId === me.id);
+        }
+
+        return `
+          <main class="flex-1 min-h-0 relative bg-black overflow-hidden flex flex-col">
+            ${
+              !state.clipsClearMode
+                ? `<div class="absolute top-3 inset-x-0 z-20 flex items-center justify-between px-4 pointer-events-none">
+                    <div class="w-16"></div>
+                    <div class="flex items-center gap-3 bg-black/50 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10 pointer-events-auto">
+                      <button type="button" data-action="clips-filter-following" class="text-xs font-bold transition ${
+                        state.clipsFilter === 'following'
+                          ? 'text-white underline underline-offset-4'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }">Following</button>
+                      <span class="text-zinc-600">|</span>
+                      <button type="button" data-action="clips-filter-foryou" class="text-xs font-bold transition ${
+                        state.clipsFilter === 'foryou'
+                          ? 'text-white underline underline-offset-4'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }">For You</button>
+                    </div>
+                    <div class="flex items-center gap-1.5 pointer-events-auto">
+                      <button type="button" data-action="toggle-clips-speed" class="px-2 py-1 rounded-full bg-black/60 border border-white/15 text-[11px] font-bold text-white">${state.clipsSpeed}x</button>
+                      <button type="button" data-action="toggle-clips-mute" class="p-1.5 rounded-full bg-black/60 border border-white/15 text-white">
+                        <i data-lucide="${state.clipsMuted ? 'volume-x' : 'volume-2'}" class="w-4 h-4"></i>
+                      </button>
+                    </div>
+                  </div>`
+                : `<button type="button" data-action="toggle-clear-mode" class="absolute top-3 right-3 z-20 p-2 rounded-full bg-black/60 text-white border border-white/15">
+                    <i data-lucide="minimize-2" class="w-4 h-4"></i>
+                  </button>`
+            }
+
+            <div class="flex-1 overflow-y-auto snap-y snap-mandatory pb-14 md:pb-0">
+              ${
+                clips.length === 0
+                  ? `<div class="h-full flex flex-col items-center justify-center p-6 text-center space-y-4">
+                      <div class="w-16 h-16 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center">
+                        <i data-lucide="tv" class="w-8 h-8 text-fuchsia-400"></i>
+                      </div>
+                      <div class="max-w-xs space-y-1">
+                        <h2 class="text-base font-bold text-white">No Vertical Clips Yet</h2>
+                        <p class="text-xs text-zinc-400">Upload a video clip or pick a sample stream — videos auto-play automatically as you scroll!</p>
+                      </div>
+                      <button type="button" data-action="quick-sample-clip" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-xs font-bold text-white flex items-center gap-1.5">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        Post First Clip
+                      </button>
+                    </div>`
+                  : clips
+                      .map((clip) => {
+                        const author = state.users.find((u) => u.id === clip.authorId) || me;
+                        const liked = (clip.likes || []).includes(me.id);
+                        const isFollowing = (me.following || []).includes(author.id);
+
+                        return `
+                          <section class="h-full w-full snap-start relative flex items-center justify-center bg-black overflow-hidden">
+                            ${
+                              clip.duetOf && clip.duetOf.mediaUrl
+                                ? `<div class="w-full h-full max-w-2xl grid grid-cols-2 gap-0.5 bg-zinc-950">
+                                    <video src="${esc(clip.mediaUrl)}" ${state.clipsMuted ? 'muted' : ''} loop playsinline preload="metadata" data-scroll-autoplay="true" data-clip-id="${esc(clip.id)}" class="w-full h-full object-cover cursor-pointer"></video>
+                                    <video src="${esc(clip.duetOf.mediaUrl)}" muted loop playsinline preload="metadata" data-scroll-autoplay="true" class="w-full h-full object-cover"></video>
+                                  </div>`
+                                : `<video src="${esc(clip.mediaUrl)}" ${state.clipsMuted ? 'muted' : ''} loop playsinline preload="metadata" data-scroll-autoplay="true" data-clip-id="${esc(clip.id)}" class="w-full h-full max-w-lg object-cover cursor-pointer"></video>`
+                            }
+
+                            <!-- Double-tap Heart Overlay Target -->
+                            <div id="heart-burst-${esc(clip.id)}" class="hidden absolute inset-0 flex items-center justify-center pointer-events-none z-20">
+                              <i data-lucide="heart" class="w-24 h-24 text-rose-500 fill-rose-500 animate-heart-pop"></i>
+                            </div>
+
+                            ${
+                              !state.clipsClearMode
+                                ? `<div class="absolute bottom-16 md:bottom-6 left-4 right-20 z-10 space-y-2 pointer-events-none">
+                                    <div class="flex items-center gap-2 pointer-events-auto">
+                                      <button type="button" data-view-profile="${esc(author.id)}" class="font-bold text-sm text-white flex items-center gap-1 drop-shadow">
+                                        @${esc(author.username)}
+                                        ${author.verified ? `<i data-lucide="badge-check" class="w-4 h-4 text-cyan-400"></i>` : ''}
+                                      </button>
+                                      ${
+                                        author.id !== me.id
+                                          ? `<button type="button" data-follow-user="${esc(author.id)}" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold transition ${
+                                              isFollowing ? 'bg-white/20 text-white' : 'bg-fuchsia-600 text-white'
+                                            }">${isFollowing ? 'Following' : 'Follow'}</button>`
+                                          : ''
+                                      }
+                                    </div>
+
+                                    ${
+                                      author.gaming && author.gaming.currentGame
+                                        ? `<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-[11px] font-semibold">
+                                            <i data-lucide="gamepad-2" class="w-3 h-3"></i>
+                                            Playing ${esc(author.gaming.currentGame)}
+                                          </div>`
+                                        : ''
+                                    }
+
+                                    ${clip.text ? `<p class="text-xs sm:text-sm text-white/95 drop-shadow line-clamp-3">${esc(clip.text)}</p>` : ''}
+
+                                    <button type="button" data-sound-post="${esc(clip.id)}" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 border border-white/10 text-[11px] text-zinc-200 pointer-events-auto">
+                                      <i data-lucide="music" class="w-3 h-3 text-fuchsia-400"></i>
+                                      <span class="truncate max-w-[200px]">${esc(clip.soundTitle || 'Original Sound - ' + author.displayName)}</span>
+                                    </button>
+                                  </div>
+
+                                  <div class="absolute bottom-16 md:bottom-6 right-3 z-10 flex flex-col items-center gap-4">
+                                    <button type="button" data-view-profile="${esc(author.id)}">
+                                      <img src="${esc(author.avatar)}" alt="${esc(author.displayName)}" class="w-11 h-11 rounded-full object-cover border-2 border-white" />
+                                    </button>
+
+                                    <button type="button" data-like-post="${esc(clip.id)}" class="flex flex-col items-center gap-1">
+                                      <div class="p-2.5 rounded-full bg-zinc-900/80 border border-white/10">
+                                        <i data-lucide="heart" class="w-6 h-6 ${liked ? 'text-rose-500 fill-rose-500' : 'text-white'}"></i>
+                                      </div>
+                                      <span class="text-[11px] font-bold text-white">${(clip.likes || []).length}</span>
+                                    </button>
+
+                                    <button type="button" data-comment-post="${esc(clip.id)}" class="flex flex-col items-center gap-1">
+                                      <div class="p-2.5 rounded-full bg-zinc-900/80 border border-white/10">
+                                        <i data-lucide="message-circle" class="w-6 h-6 text-white"></i>
+                                      </div>
+                                      <span class="text-[11px] font-bold text-white">${(clip.comments || []).length}</span>
+                                    </button>
+
+                                    <button type="button" data-repost-post="${esc(clip.id)}" class="flex flex-col items-center gap-1">
+                                      <div class="p-2.5 rounded-full bg-zinc-900/80 border border-white/10">
+                                        <i data-lucide="repeat-2" class="w-6 h-6 text-white"></i>
+                                      </div>
+                                      <span class="text-[11px] font-bold text-white">${(clip.reposts || []).length}</span>
+                                    </button>
+
+                                    <button type="button" data-duet-post="${esc(clip.id)}" class="flex flex-col items-center gap-1" title="Duet / Stitch">
+                                      <div class="p-2.5 rounded-full bg-zinc-900/80 border border-white/10">
+                                        <i data-lucide="scissors" class="w-5 h-5 text-fuchsia-400"></i>
+                                      </div>
+                                      <span class="text-[10px] font-bold text-white">Duet</span>
+                                    </button>
+
+                                    <button type="button" data-action="toggle-clear-mode" class="p-2 rounded-full bg-zinc-900/80 border border-white/10 text-zinc-300" title="Clear Mode">
+                                      <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                                    </button>
+                                  </div>`
+                                : ''
+                            }
+                          </section>
+                        `;
+                      })
+                      .join('')
+              }
+            </div>
+          </main>
+        `;
+      }
+
+      // ======================================================================
+      // 8. TAB 2: SOCIAL FEED + 24-HOUR STORIES + LFG SQUADS
+      // ======================================================================
+      function renderFeedView(me) {
+        const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+        const activeStories = state.stories.filter((s) => (s.createdAt || 0) > cutoff);
+
+        let feedPosts = state.posts;
+        if (state.feedFilter === 'following') {
+          const fSet = new Set(me.following || []);
+          feedPosts = feedPosts.filter((p) => fSet.has(p.authorId) || p.authorId === me.id);
+        } else if (state.feedFilter === 'gamers') {
+          const gIds = new Set(
+            state.users.filter((u) => u.gaming && u.gaming.currentGame).map((u) => u.id)
+          );
+          feedPosts = feedPosts.filter((p) => gIds.has(p.authorId));
+        }
+
+        return `
+          <main class="flex-1 min-h-0 overflow-y-auto pb-20 md:pb-8">
+            <div class="max-w-2xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+              <!-- 24-HOUR STORIES BAR -->
+              <section class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-3">
+                <div class="flex items-center gap-3 overflow-x-auto pb-1">
+                  <button type="button" data-action="open-story-creator" class="shrink-0 flex flex-col items-center gap-1.5 w-16">
+                    <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-600/30 to-indigo-600/30 border-2 border-dashed border-fuchsia-500 flex items-center justify-center text-fuchsia-300">
+                      <i data-lucide="plus" class="w-6 h-6"></i>
+                    </div>
+                    <span class="text-[11px] font-semibold text-zinc-300 truncate w-full text-center">Add Story</span>
+                  </button>
+
+                  ${activeStories
+                    .map((st) => {
+                      const author = state.users.find((u) => u.id === st.authorId) || me;
+                      return `
+                        <button type="button" data-view-story="${esc(st.id)}" class="shrink-0 flex flex-col items-center gap-1.5 w-16">
+                          <div class="p-0.5 rounded-2xl bg-gradient-to-tr from-fuchsia-500 via-amber-400 to-cyan-400">
+                            <img src="${esc(author.avatar)}" alt="${esc(author.displayName)}" class="w-12 h-12 rounded-[14px] object-cover border-2 border-zinc-950" />
+                          </div>
+                          <span class="text-[11px] font-medium text-zinc-200 truncate w-full text-center">${esc(author.displayName)}</span>
+                        </button>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </section>
+
+              <!-- FILTER & QUICK CREATE BAR -->
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-1.5 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
+                  ${[
+                    { id: 'all', label: 'All Posts' },
+                    { id: 'following', label: 'Following' },
+                    { id: 'gamers', label: 'Gamers Live' }
+                  ]
+                    .map(
+                      (t) => `
+                    <button type="button" data-feed-filter="${t.id}" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                        state.feedFilter === t.id
+                          ? 'bg-zinc-800 text-white'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }">${t.label}</button>`
+                    )
+                    .join('')}
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <button type="button" data-open-squad="feed" class="px-3 py-1.5 rounded-xl bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 text-xs font-semibold flex items-center gap-1.5">
+                    <i data-lucide="swords" class="w-3.5 h-3.5"></i>
+                    Post LFG Squad
+                  </button>
+                  <button type="button" data-action="open-feed-composer" class="px-3 py-1.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-semibold flex items-center gap-1.5">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    New Post
+                  </button>
+                </div>
+              </div>
+
+              <!-- POSTS LIST -->
+              ${
+                feedPosts.length === 0
+                  ? `<div class="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-8 text-center space-y-2">
+                      <p class="text-sm font-bold text-white">Your Social Feed is Ready</p>
+                      <p class="text-xs text-zinc-400">Share a status update, photo, GIF, video, or LFG squad invite to get started.</p>
+                    </div>`
+                  : feedPosts
+                      .map((post) => {
+                        const author = state.users.find((u) => u.id === post.authorId) || me;
+                        const origAuthor = post.repostOf
+                          ? state.users.find((u) => u.id === post.repostOf.originalAuthorId)
+                          : null;
+                        const linkedSquad = post.squadId
+                          ? state.squads.find((s) => s.id === post.squadId)
+                          : null;
+                        const liked = (post.likes || []).includes(me.id);
+
+                        return `
+                          <article class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                            ${
+                              origAuthor
+                                ? `<div class="flex items-center gap-1.5 text-[11px] text-emerald-400 font-semibold">
+                                    <i data-lucide="repeat-2" class="w-3.5 h-3.5"></i>
+                                    <span>Reposted from @${esc(origAuthor.username)}</span>
+                                  </div>`
+                                : ''
+                            }
+
+                            <div class="flex items-center justify-between gap-2">
+                              <button type="button" data-view-profile="${esc(author.id)}" class="flex items-center gap-2.5 text-left">
+                                <img src="${esc(author.avatar)}" alt="${esc(author.displayName)}" class="w-10 h-10 rounded-full object-cover" />
+                                <div>
+                                  <div class="flex items-center gap-1">
+                                    <span class="text-sm font-bold text-white">${esc(author.displayName)}</span>
+                                    ${author.verified ? `<i data-lucide="badge-check" class="w-4 h-4 text-cyan-400"></i>` : ''}
+                                  </div>
+                                  <p class="text-[11px] text-zinc-400">@${esc(author.username)} • ${formatRelTime(post.createdAt)}</p>
+                                </div>
+                              </button>
+
+                              ${
+                                author.gaming && author.gaming.currentGame
+                                  ? `<span class="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold flex items-center gap-1">
+                                      <i data-lucide="gamepad-2" class="w-3 h-3"></i>
+                                      ${esc(author.gaming.currentGame)}
+                                    </span>`
+                                  : ''
+                              }
+                            </div>
+
+                            ${post.text ? `<p class="text-sm text-zinc-100 whitespace-pre-wrap leading-relaxed">${esc(post.text)}</p>` : ''}
+
+                            ${
+                              linkedSquad
+                                ? `<div class="rounded-xl bg-gradient-to-r from-indigo-950/90 to-fuchsia-950/70 border border-indigo-500/40 p-3.5 space-y-2.5">
+                                    <div class="flex items-center justify-between">
+                                      <div class="flex items-center gap-2">
+                                        <i data-lucide="swords" class="w-4 h-4 text-indigo-400"></i>
+                                        <span class="text-xs font-bold text-white">${esc(linkedSquad.game)}</span>
+                                        <span class="px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 text-[10px] font-bold">${esc(linkedSquad.platform)}</span>
+                                      </div>
+                                      <span class="text-xs font-bold text-emerald-300">${(linkedSquad.members || []).length}/${linkedSquad.maxPlayers} Players</span>
+                                    </div>
+                                    <p class="text-xs text-zinc-300">${esc(linkedSquad.voiceTag)} — ${esc(linkedSquad.note)}</p>
+                                    <button type="button" data-join-squad="${esc(linkedSquad.id)}" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                                      (linkedSquad.members || []).includes(me.id)
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                                    }">${(linkedSquad.members || []).includes(me.id) ? 'In Squad ✓' : 'Join Squad'}</button>
+                                  </div>`
+                                : ''
+                            }
+
+                            ${
+                              post.mediaUrl && post.mediaType === 'video'
+                                ? `<div class="rounded-xl overflow-hidden bg-black aspect-video">
+                                    <video src="${esc(post.mediaUrl)}" muted loop playsinline preload="metadata" data-scroll-autoplay="true" class="w-full h-full object-cover"></video>
+                                  </div>`
+                                : ''
+                            }
+
+                            ${
+                              post.mediaUrl && (post.mediaType === 'image' || post.mediaType === 'gif')
+                                ? `<div class="rounded-xl overflow-hidden bg-zinc-950 border border-zinc-800">
+                                    <img src="${esc(post.mediaUrl)}" alt="Post attachment" class="w-full max-h-96 object-cover" />
+                                  </div>`
+                                : ''
+                            }
+
+                            <div class="pt-2 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400">
+                              <button type="button" data-like-post="${esc(post.id)}" class="flex items-center gap-1.5 font-semibold transition ${
+                                liked ? 'text-rose-400' : 'hover:text-white'
+                              }">
+                                <i data-lucide="heart" class="w-4 h-4 ${liked ? 'fill-rose-500 text-rose-500' : ''}"></i>
+                                <span>${(post.likes || []).length}</span>
+                              </button>
+
+                              <button type="button" data-comment-post="${esc(post.id)}" class="flex items-center gap-1.5 font-semibold hover:text-white">
+                                <i data-lucide="message-circle" class="w-4 h-4"></i>
+                                <span>${(post.comments || []).length}</span>
+                              </button>
+
+                              <button type="button" data-repost-post="${esc(post.id)}" class="flex items-center gap-1.5 font-semibold hover:text-emerald-400">
+                                <i data-lucide="repeat-2" class="w-4 h-4"></i>
+                                <span>${(post.reposts || []).length}</span>
+                              </button>
+                            </div>
+                          </article>
+                        `;
+                      })
+                      .join('')
+              }
+            </div>
+          </main>
+        `;
+      }
+
+      // ======================================================================
+      // 9. TAB 3: HYBRID MESSAGING (CHANNELS + CUSTOM GROUPS + 1-ON-1 DMs)
+      // ======================================================================
+      function renderChatView(me) {
+        const myGroups = state.groupChats.filter(
+          (g) => Array.isArray(g.memberIds) && g.memberIds.includes(me.id)
+        );
+        const otherUsers = state.users.filter((u) => u.id !== me.id);
+
+        let visibleMsgs = [];
+        if (state.chatMode === 'channel') {
+          visibleMsgs = state.messages.filter(
+            (m) => m.scope === 'channel' && m.channelId === state.selectedChannelId
+          );
+        } else if (state.chatMode === 'group') {
+          visibleMsgs = state.messages.filter(
+            (m) => m.scope === 'group' && m.groupId === state.selectedGroupId
+          );
+        } else {
+          visibleMsgs = state.messages.filter(
+            (m) =>
+              m.scope === 'dm' &&
+              ((m.senderId === me.id && m.recipientId === state.selectedDmUserId) ||
+                (m.senderId === state.selectedDmUserId && m.recipientId === me.id))
+          );
+        }
+
+        const activeChannel = state.channels.find((c) => c.id === state.selectedChannelId);
+        const activeGroup = myGroups.find((g) => g.id === state.selectedGroupId);
+        const dmPartner = state.users.find((u) => u.id === state.selectedDmUserId);
+        const replyTarget = state.replyingToMsgId
+          ? state.messages.find((m) => m.id === state.replyingToMsgId)
+          : null;
+
+        return `
+          <div class="flex-1 min-h-0 overflow-hidden flex flex-col md:flex-row pb-14 md:pb-0">
+            <!-- SIDEBAR -->
+            <aside class="w-full md:w-76 shrink-0 border-b md:border-b-0 md:border-r border-zinc-800 bg-zinc-900/50 flex flex-col max-h-48 md:max-h-full overflow-y-auto">
+              <div class="p-2.5 border-b border-zinc-800/80 flex items-center justify-between gap-1">
+                <div class="flex items-center gap-1 flex-wrap">
+                  <button type="button" data-chat-mode="channel" class="px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 ${
+                    state.chatMode === 'channel' ? 'bg-indigo-600 text-white' : 'text-zinc-400 hover:text-white'
+                  }">
+                    <i data-lucide="hash" class="w-3 h-3"></i>
+                    Channels
+                  </button>
+                  <button type="button" data-chat-mode="group" class="px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 ${
+                    state.chatMode === 'group' ? 'bg-fuchsia-600 text-white' : 'text-zinc-400 hover:text-white'
+                  }">
+                    <i data-lucide="users" class="w-3 h-3"></i>
+                    Groups ${myGroups.length > 0 ? `(${myGroups.length})` : ''}
+                  </button>
+                  <button type="button" data-chat-mode="dm" class="px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 ${
+                    state.chatMode === 'dm' ? 'bg-emerald-600 text-white' : 'text-zinc-400 hover:text-white'
+                  }">
+                    <i data-lucide="message-circle" class="w-3 h-3"></i>
+                    DMs
+                  </button>
+                </div>
+
+                ${
+                  state.chatMode === 'channel'
+                    ? `<button type="button" data-action="open-new-channel" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800" title="Create Channel">
+                        <i data-lucide="folder-plus" class="w-4 h-4"></i>
+                      </button>`
+                    : ''
+                }
+                ${
+                  state.chatMode === 'group'
+                    ? `<button type="button" data-action="open-new-group" class="px-2 py-1 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[11px] font-bold flex items-center gap-1">
+                        <i data-lucide="plus" class="w-3 h-3"></i>
+                        New Group
+                      </button>`
+                    : ''
+                }
+              </div>
+
+              <div class="p-2 space-y-1 flex-1 overflow-y-auto">
+                ${
+                  state.chatMode === 'channel'
+                    ? state.channels
+                        .map(
+                          (ch) => `
+                        <button type="button" data-select-channel="${esc(ch.id)}" class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-left transition ${
+                            state.selectedChannelId === ch.id
+                              ? 'bg-zinc-800 text-white'
+                              : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/40'
+                          }">
+                          <i data-lucide="hash" class="w-3.5 h-3.5 text-indigo-400 shrink-0"></i>
+                          <span class="truncate">${esc(ch.name)}</span>
+                        </button>`
+                        )
+                        .join('')
+                    : state.chatMode === 'group'
+                    ? myGroups.length === 0
+                      ? `<div class="p-3 text-center space-y-2">
+                          <p class="text-xs text-zinc-400">No group chats yet. Create a custom group!</p>
+                          <button type="button" data-action="open-new-group" class="px-3 py-1.5 rounded-xl bg-fuchsia-600 text-white text-xs font-bold">+ Create Group Chat</button>
+                        </div>`
+                      : myGroups
+                          .map(
+                            (grp) => `
+                          <button type="button" data-select-group="${esc(grp.id)}" class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition ${
+                              state.selectedGroupId === grp.id
+                                ? 'bg-zinc-800 text-white'
+                                : 'text-zinc-300 hover:bg-zinc-800/40'
+                            }">
+                            <div class="w-8 h-8 rounded-xl bg-gradient-to-br ${esc(grp.color || 'from-fuchsia-600 to-indigo-600')} flex items-center justify-center text-sm shrink-0">${esc(grp.icon || '🎮')}</div>
+                            <div class="min-w-0 flex-1">
+                              <p class="text-xs font-bold text-white truncate">${esc(grp.name)}</p>
+                              <p class="text-[10px] text-zinc-400 truncate">${(grp.memberIds || []).length} members</p>
+                            </div>
+                          </button>`
+                          )
+                          .join('')
+                    : otherUsers.length === 0
+                    ? `<p class="text-xs text-zinc-500 p-3 text-center">No other registered users yet. Real users who register will appear here.</p>`
+                    : otherUsers
+                        .map(
+                          (u) => `
+                        <button type="button" data-select-dm="${esc(u.id)}" class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition ${
+                            state.selectedDmUserId === u.id
+                              ? 'bg-zinc-800 text-white'
+                              : 'text-zinc-300 hover:bg-zinc-800/40'
+                          }">
+                          <img src="${esc(u.avatar)}" alt="${esc(u.displayName)}" class="w-7 h-7 rounded-full object-cover shrink-0" />
+                          <div class="min-w-0 flex-1">
+                            <p class="text-xs font-semibold truncate">${esc(u.displayName)}</p>
+                            <p class="text-[10px] text-zinc-400 truncate">${esc(u.gaming?.currentGame || u.presence || 'Online')}</p>
+                          </div>
+                        </button>`
+                        )
+                        .join('')
+                }
+              </div>
+            </aside>
+
+            <!-- CONVERSATION AREA -->
+            <section class="flex-1 min-h-0 flex flex-col bg-zinc-950">
+              <div class="h-12 shrink-0 px-4 border-b border-zinc-800/90 flex items-center justify-between gap-2 bg-zinc-900/40">
+                ${
+                  state.chatMode === 'channel'
+                    ? `<div class="flex items-center gap-2 min-w-0">
+                        <i data-lucide="hash" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+                        <span class="text-sm font-bold text-white truncate">${esc(activeChannel?.name || 'general')}</span>
+                        <span class="hidden sm:inline text-xs text-zinc-400 truncate">— ${esc(activeChannel?.description || '')}</span>
+                      </div>`
+                    : state.chatMode === 'group'
+                    ? activeGroup
+                      ? `<div class="flex items-center gap-2.5 min-w-0">
+                          <div class="w-7 h-7 rounded-lg bg-gradient-to-br ${esc(activeGroup.color || 'from-fuchsia-600 to-indigo-600')} flex items-center justify-center text-sm shrink-0">${esc(activeGroup.icon || '🎮')}</div>
+                          <div class="min-w-0">
+                            <p class="text-sm font-bold text-white truncate">${esc(activeGroup.name)}</p>
+                            <p class="text-[10px] text-fuchsia-300">${(activeGroup.memberIds || []).length} members</p>
+                          </div>
+                        </div>`
+                      : `<span class="text-xs text-zinc-400">Create or select a group chat</span>`
+                    : dmPartner
+                    ? `<div class="flex items-center gap-2.5 min-w-0">
+                        <img src="${esc(dmPartner.avatar)}" alt="${esc(dmPartner.displayName)}" class="w-7 h-7 rounded-full object-cover" />
+                        <div class="min-w-0">
+                          <p class="text-sm font-bold text-white truncate">${esc(dmPartner.displayName)}</p>
+                          <p class="text-[10px] text-emerald-400 truncate">${
+                            dmPartner.gaming?.currentGame ? 'Playing ' + esc(dmPartner.gaming.currentGame) : 'Online'
+                          }</p>
+                        </div>
+                      </div>`
+                    : `<span class="text-xs text-zinc-400">Select a user for 1-on-1 DM</span>`
+                }
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                  ${
+                    state.chatMode === 'group' && activeGroup
+                      ? `<button type="button" data-action="open-group-info" class="px-2.5 py-1 rounded-lg bg-fuchsia-600/20 hover:bg-fuchsia-600/30 text-fuchsia-300 border border-fuchsia-500/30 text-[11px] font-semibold flex items-center gap-1">
+                          <i data-lucide="users" class="w-3 h-3"></i>
+                          Members
+                        </button>`
+                      : ''
+                  }
+                  <button type="button" data-open-squad="${esc(state.chatMode)}" class="px-2.5 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-[11px] font-semibold flex items-center gap-1">
+                    <i data-lucide="swords" class="w-3 h-3"></i>
+                    <span>LFG</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- MESSAGE LIST -->
+              <div class="flex-1 overflow-y-auto p-4 space-y-3">
+                ${
+                  visibleMsgs.length === 0
+                    ? `<div class="h-full flex flex-col items-center justify-center text-center text-zinc-500 space-y-1">
+                        <i data-lucide="message-circle" class="w-8 h-8 opacity-40"></i>
+                        <p class="text-xs">No messages yet. Say hi, share a Tenor GIF, or record a voice note!</p>
+                      </div>`
+                    : visibleMsgs
+                        .map((msg) => {
+                          const sender = state.users.find((u) => u.id === msg.senderId) || me;
+                          const isMine = sender.id === me.id;
+                          const linkedSquad = msg.squadId
+                            ? state.squads.find((s) => s.id === msg.squadId)
+                            : null;
+
+                          return `
+                            <div class="flex gap-2.5 group ${isMine ? 'flex-row-reverse' : 'flex-row'}">
+                              <img src="${esc(sender.avatar)}" alt="${esc(sender.displayName)}" class="w-8 h-8 rounded-full object-cover shrink-0 mt-1" />
+                              <div class="max-w-[78%] space-y-1 ${isMine ? 'items-end flex flex-col' : 'items-start'}">
+                                <div class="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                                  <span class="font-semibold text-zinc-200">${esc(sender.displayName)}</span>
+                                  <span>${formatRelTime(msg.createdAt)}</span>
+                                </div>
+
+                                ${
+                                  msg.replyTo
+                                    ? `<div class="px-2.5 py-1 rounded-lg bg-zinc-900 border-l-2 border-fuchsia-500 text-[11px] text-zinc-400 truncate max-w-xs">
+                                        Replying to: ${esc(msg.replyTo.text)}
+                                      </div>`
+                                    : ''
+                                }
+
+                                <div class="rounded-2xl px-3.5 py-2 text-sm space-y-2 ${
+                                  isMine
+                                    ? 'bg-gradient-to-br from-fuchsia-600 to-indigo-600 text-white'
+                                    : 'bg-zinc-900 border border-zinc-800 text-zinc-100'
+                                }">
+                                  ${msg.text ? `<p class="whitespace-pre-wrap break-words">${esc(msg.text)}</p>` : ''}
+                                  ${
+                                    msg.mediaUrl && (msg.mediaType === 'image' || msg.mediaType === 'gif')
+                                      ? `<img src="${esc(msg.mediaUrl)}" alt="Chat media" class="rounded-xl max-h-60 object-cover" />`
+                                      : ''
+                                  }
+                                  ${
+                                    msg.mediaUrl && msg.mediaType === 'video'
+                                      ? `<video src="${esc(msg.mediaUrl)}" controls playsinline class="rounded-xl max-h-60"></video>`
+                                      : ''
+                                  }
+                                  ${
+                                    msg.mediaType === 'audio'
+                                      ? `<div class="flex items-center gap-2 py-1">
+                                          <i data-lucide="mic" class="w-4 h-4 shrink-0"></i>
+                                          ${
+                                            msg.mediaUrl && msg.mediaUrl !== 'simulated_voice_note'
+                                              ? `<audio src="${esc(msg.mediaUrl)}" controls class="h-8 max-w-[200px]"></audio>`
+                                              : `<span class="text-xs font-semibold">Voice Note (${msg.audioDuration || 2}s)</span>`
+                                          }
+                                        </div>`
+                                      : ''
+                                  }
+                                  ${
+                                    linkedSquad
+                                      ? `<div class="p-2.5 rounded-xl bg-black/30 border border-white/15 space-y-1.5">
+                                          <div class="flex items-center justify-between gap-2 text-xs font-bold">
+                                            <span>${esc(linkedSquad.game)} (${esc(linkedSquad.platform)})</span>
+                                            <span>${(linkedSquad.members || []).length}/${linkedSquad.maxPlayers}</span>
+                                          </div>
+                                          <button type="button" data-join-squad="${esc(linkedSquad.id)}" class="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-bold">
+                                            ${(linkedSquad.members || []).includes(me.id) ? 'Joined ✓' : 'Join Squad'}
+                                          </button>
+                                        </div>`
+                                      : ''
+                                  }
+                                  <div class="flex items-center justify-end gap-1 text-[10px] opacity-75">
+                                    ${isMine ? `<i data-lucide="check-check" class="w-3.5 h-3.5"></i>` : ''}
+                                  </div>
+                                </div>
+
+                                <!-- Reactions & Quick Reply -->
+                                <div class="flex items-center gap-1 flex-wrap">
+                                  ${Object.entries(msg.reactions || {})
+                                    .map(
+                                      ([em, uids]) => `
+                                    <button type="button" data-react-msg="${esc(msg.id)}" data-react-emoji="${esc(em)}" class="px-1.5 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-[11px] hover:border-fuchsia-500">
+                                      ${esc(em)} ${uids.length}
+                                    </button>`
+                                    )
+                                    .join('')}
+                                  <div class="opacity-0 group-hover:opacity-100 transition flex items-center gap-1">
+                                    ${['❤️', '😂', '🔥', '🎮']
+                                      .map(
+                                        (em) =>
+                                          `<button type="button" data-react-msg="${esc(msg.id)}" data-react-emoji="${em}" class="text-xs hover:scale-125 transition">${em}</button>`
+                                      )
+                                      .join('')}
+                                    <button type="button" data-reply-msg="${esc(msg.id)}" class="p-1 text-zinc-400 hover:text-white" title="Reply">
+                                      <i data-lucide="reply" class="w-3.5 h-3.5"></i>
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join('')
+                }
+                <div id="chat-bottom-anchor"></div>
+              </div>
+
+              <!-- CHAT INPUT FORM -->
+              <form id="chat-form" class="p-3 border-t border-zinc-800 bg-zinc-900/60 space-y-2 shrink-0">
+                ${
+                  replyTarget
+                    ? `<div class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-zinc-300">
+                        <span class="truncate">Replying to: ${esc(replyTarget.text || 'Media')}</span>
+                        <button type="button" data-action="clear-reply" class="text-zinc-400 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                      </div>`
+                    : ''
+                }
+                ${
+                  state.chatMediaType !== 'none'
+                    ? `<div class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-fuchsia-950/40 border border-fuchsia-500/30 text-xs text-fuchsia-200">
+                        <span>Attached ${esc(state.chatMediaType.toUpperCase())}</span>
+                        <button type="button" data-action="clear-chat-media" class="text-fuchsia-300 hover:text-white"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                      </div>`
+                    : ''
+                }
+                <div class="flex items-center gap-1.5">
+                  <label class="p-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-white cursor-pointer" title="Upload Photo or Video">
+                    <i data-lucide="image" class="w-4 h-4"></i>
+                    <input type="file" id="chat-file-input" accept="image/*,video/*" class="hidden" />
+                  </label>
+
+                  <button type="button" data-open-gif="chat" class="px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-bold text-fuchsia-400 hover:text-fuchsia-300">GIF</button>
+
+                  <button type="button" data-action="toggle-voice-record" class="p-2 rounded-xl border transition ${
+                    state.isRecordingVoice
+                      ? 'bg-rose-600 border-rose-500 text-white animate-pulse'
+                      : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                  }" title="Voice Note">
+                    <i data-lucide="${state.isRecordingVoice ? 'square' : 'mic'}" class="w-4 h-4"></i>
+                  </button>
+
+                  <input type="text" id="chat-text-input" value="${esc(state.chatInput)}" placeholder="${
+                    state.isRecordingVoice
+                      ? 'Recording voice note... ' + state.recordingSeconds + 's'
+                      : 'Write a message...'
+                  }" class="flex-1 px-3.5 py-2 text-sm bg-zinc-950 text-white rounded-xl border border-zinc-800 focus:outline-none focus:border-fuchsia-500" />
+
+                  <button type="submit" class="p-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-white">
+                    <i data-lucide="send" class="w-4 h-4"></i>
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        `;
+      }
+
+      // ======================================================================
+      // 10. TAB 4: PROFILE, LIVE BANNERS & REAL GAMING ACTIVITY SYNC
+      // ======================================================================
+      function renderProfileView(me) {
+        const target = state.users.find((u) => u.id === state.viewedProfileId) || me;
+        const targetPosts = state.posts.filter((p) => p.authorId === target.id);
+        const totalLikes = targetPosts.reduce((s, p) => s + (p.likes?.length || 0), 0);
+        const totalViews = targetPosts.reduce((s, p) => s + (p.views || 1), 0);
+        const isMe = target.id === me.id;
+        const isFollowing = (me.following || []).includes(target.id);
+
+        return `
+          <main class="flex-1 min-h-0 overflow-y-auto pb-20 md:pb-8">
+            <div class="max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+              <div class="bg-zinc-900/80 border border-zinc-800 rounded-3xl overflow-hidden">
+                <div class="relative h-44 sm:h-56 bg-zinc-950 overflow-hidden">
+                  ${
+                    target.bannerType === 'video' && target.bannerUrl
+                      ? `<video src="${esc(target.bannerUrl)}" autoplay muted loop playsinline class="w-full h-full object-cover"></video>`
+                      : `<img src="${esc(target.bannerUrl || DEFAULT_BANNER)}" alt="Profile banner" class="w-full h-full object-cover" />`
+                  }
+                  ${
+                    target.bannerLive
+                      ? `<span class="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-rose-600/90 text-white text-[10px] font-extrabold uppercase tracking-wider shadow">LIVE BANNER</span>`
+                      : ''
+                  }
+                </div>
+
+                <div class="px-5 pb-5">
+                  <div class="flex flex-wrap items-end justify-between gap-3 -mt-10 relative z-10">
+                    <img src="${esc(target.avatar || DEFAULT_AVATAR)}" alt="${esc(target.displayName)}" class="w-20 h-20 sm:w-24 sm:h-24 rounded-3xl object-cover border-4 border-zinc-900 bg-zinc-950 shadow-xl" />
+
+                    <div class="flex items-center gap-2 flex-wrap">
+                      ${
+                        isMe
+                          ? `<button type="button" data-action="open-gaming-sync" class="px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5">
+                              <i data-lucide="gamepad-2" class="w-4 h-4"></i>
+                              Sync Xbox / PSN / Steam
+                            </button>
+                            <button type="button" data-action="open-profile-editor" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold">
+                              Edit Profile &amp; Banner
+                            </button>`
+                          : `<button type="button" data-follow-user="${esc(target.id)}" class="px-4 py-2 rounded-xl text-xs font-bold ${
+                              isFollowing ? 'bg-zinc-800 text-white' : 'bg-fuchsia-600 text-white'
+                            }">${isFollowing ? 'Following' : 'Follow'}</button>
+                            <button type="button" data-dm-user="${esc(target.id)}" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">Message</button>`
+                      }
+                    </div>
+                  </div>
+
+                  <div class="mt-3 space-y-2">
+                    <div>
+                      <h2 class="text-xl font-bold text-white flex items-center gap-1.5">
+                        ${esc(target.displayName)}
+                        ${target.verified ? `<i data-lucide="badge-check" class="w-5 h-5 text-cyan-400"></i>` : ''}
+                      </h2>
+                      <p class="text-xs text-zinc-400">@${esc(target.username)} • ${(target.followers || []).length} Followers • ${(target.following || []).length} Following</p>
+
+                      ${
+                        isMe
+                          ? `<div class="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-950 border border-zinc-800 text-[11px]">
+                              <span class="w-2 h-2 rounded-full ${state.keepSignedIn ? 'bg-emerald-400' : 'bg-amber-400'}"></span>
+                              <span class="text-zinc-300 font-medium">${
+                                state.keepSignedIn
+                                  ? 'Persistent Session (Kept Signed In)'
+                                  : 'Temporary Session'
+                              }</span>
+                              <button type="button" data-action="toggle-session-persistence" class="text-fuchsia-400 hover:text-fuchsia-300 font-semibold underline ml-1">Switch</button>
+                            </div>`
+                          : ''
+                      }
+
+                      ${target.bio ? `<p class="text-sm text-zinc-200 mt-2.5 leading-relaxed">${esc(target.bio)}</p>` : ''}
+                    </div>
+
+                    <div class="pt-2 flex flex-wrap gap-2">
+                      ${
+                        target.gaming?.currentGame
+                          ? `<div class="px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5">
+                              <i data-lucide="gamepad-2" class="w-4 h-4 text-emerald-400"></i>
+                              <span>${esc(target.presence || 'In-Game')}: ${esc(target.gaming.currentGame)}</span>
+                            </div>`
+                          : ''
+                      }
+                      ${
+                        target.gaming?.xbox
+                          ? `<span class="px-3 py-1.5 rounded-xl bg-green-950/60 border border-green-500/30 text-green-300 text-xs font-semibold">Xbox: ${esc(target.gaming.xbox)}</span>`
+                          : ''
+                      }
+                      ${
+                        target.gaming?.psn
+                          ? `<span class="px-3 py-1.5 rounded-xl bg-blue-950/60 border border-blue-500/30 text-blue-300 text-xs font-semibold">PSN: ${esc(target.gaming.psn)}</span>`
+                          : ''
+                      }
+                      ${
+                        target.gaming?.steam
+                          ? `<span class="px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-600/40 text-slate-200 text-xs font-semibold">Steam: ${esc(target.gaming.steam)}</span>`
+                          : ''
+                      }
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- CREATOR ANALYTICS -->
+              <div class="grid grid-cols-3 gap-3">
+                <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 text-center">
+                  <p class="text-lg font-extrabold text-white">${targetPosts.length}</p>
+                  <p class="text-[11px] text-zinc-400">Posts &amp; Clips</p>
+                </div>
+                <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 text-center">
+                  <p class="text-lg font-extrabold text-fuchsia-400">${totalLikes}</p>
+                  <p class="text-[11px] text-zinc-400">Total Likes</p>
+                </div>
+                <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 text-center">
+                  <p class="text-lg font-extrabold text-indigo-400">${totalViews}</p>
+                  <p class="text-[11px] text-zinc-400">Reach &amp; Views</p>
+                </div>
+              </div>
+
+              <!-- USER POSTS -->
+              <div class="space-y-3">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-400">Posts &amp; Clips by ${esc(target.displayName)}</h3>
+                ${
+                  targetPosts.length === 0
+                    ? `<p class="text-xs text-zinc-500 bg-zinc-900/50 border border-zinc-800 rounded-2xl p-6 text-center">No posts or clips yet.</p>`
+                    : targetPosts
+                        .map(
+                          (p) => `
+                        <div class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-4 space-y-2">
+                          <p class="text-sm text-zinc-100">${esc(p.text)}</p>
+                          ${
+                            p.mediaUrl && p.mediaType === 'video'
+                              ? `<video src="${esc(p.mediaUrl)}" controls playsinline class="rounded-xl max-h-72 w-full object-cover bg-black"></video>`
+                              : ''
+                          }
+                          ${
+                            p.mediaUrl && (p.mediaType === 'image' || p.mediaType === 'gif')
+                              ? `<img src="${esc(p.mediaUrl)}" alt="Post media" class="rounded-xl max-h-72 w-full object-cover" />`
+                              : ''
+                          }
+                        </div>`
+                        )
+                        .join('')
+                }
+              </div>
+            </div>
+          </main>
+        `;
+      }
+
+      // ======================================================================
+      // 11. TAB 5: STRICT ADMIN-ONLY CONTROL CENTER
+      // ======================================================================
+      function renderAdminView() {
+        const distinctSupportEmails = Array.from(
+          new Set(state.supportChats.map((m) => m.userEmail))
+        );
+
+        return `
+          <main class="flex-1 min-h-0 overflow-y-auto pb-20 md:pb-8">
+            <div class="max-w-5xl mx-auto px-3 sm:px-6 py-5 space-y-6">
+              <div class="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-amber-500/15 via-fuchsia-600/15 to-indigo-600/15 border border-amber-500/30 rounded-2xl p-4">
+                <div class="flex items-center gap-3">
+                  <i data-lucide="shield" class="w-7 h-7 text-amber-400"></i>
+                  <div>
+                    <h2 class="text-base font-extrabold text-white">Admin Control Center</h2>
+                    <p class="text-xs text-zinc-300">Authenticated as ${ADMIN_EMAIL} • ${state.users.length} Registered User${
+          state.users.length === 1 ? '' : 's'
+        }</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- ANNOUNCEMENT PUBLISHER -->
+              <form id="admin-announcement-form" class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 flex flex-col sm:flex-row gap-2.5">
+                <input type="text" id="admin-announcement-input" value="${esc(state.adminAnnouncementText)}" placeholder="Broadcast a live announcement banner to all users..." class="flex-1 px-3.5 py-2 text-xs bg-zinc-950 text-white rounded-xl border border-zinc-800" />
+                <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-extrabold">Broadcast Banner</button>
+              </form>
+
+              <!-- REGISTERED ACCOUNTS TABLE -->
+              <section class="bg-zinc-900/80 border border-zinc-800 rounded-2xl overflow-hidden">
+                <div class="px-4 py-3 border-b border-zinc-800">
+                  <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300">Registered Accounts &amp; Credentials Registry</h3>
+                </div>
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs">
+                    <thead class="bg-zinc-950 text-zinc-400 border-b border-zinc-800">
+                      <tr>
+                        <th class="px-4 py-3">User</th>
+                        <th class="px-4 py-3">Email</th>
+                        <th class="px-4 py-3">Password Hash (SHA-256)</th>
+                        <th class="px-4 py-3">Gaming</th>
+                        <th class="px-4 py-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-zinc-800/80">
+                      ${state.users
+                        .map(
+                          (u) => `
+                        <tr class="hover:bg-zinc-800/30">
+                          <td class="px-4 py-3 font-semibold text-white">
+                            <div class="flex items-center gap-2">
+                              <img src="${esc(u.avatar)}" alt="${esc(u.displayName)}" class="w-7 h-7 rounded-full object-cover" />
+                              <div>
+                                <p class="flex items-center gap-1">${esc(u.displayName)} ${
+                            u.verified ? `<i data-lucide="badge-check" class="w-3.5 h-3.5 text-cyan-400"></i>` : ''
+                          }</p>
+                                <p class="text-[10px] text-zinc-400">@${esc(u.username)}</p>
+                              </div>
+                            </div>
+                          </td>
+                          <td class="px-4 py-3 text-zinc-300">${esc(u.email)}</td>
+                          <td class="px-4 py-3 font-mono text-[10px] text-zinc-400 max-w-[180px] truncate">${esc(u.passwordHash)}</td>
+                          <td class="px-4 py-3 text-zinc-300">${esc(
+                            u.gaming?.currentGame ||
+                              [u.gaming?.xbox, u.gaming?.psn, u.gaming?.steam].filter(Boolean).join(' • ') ||
+                              '—'
+                          )}</td>
+                          <td class="px-4 py-3">
+                            <div class="flex items-center gap-1.5">
+                              <button type="button" data-admin-reset="${esc(u.id)}" class="px-2.5 py-1 rounded-lg bg-fuchsia-600/20 border border-fuchsia-500/40 text-fuchsia-300 font-semibold">Reset Password</button>
+                              <button type="button" data-admin-verify="${esc(u.id)}" class="px-2.5 py-1 rounded-lg bg-cyan-600/20 border border-cyan-500/40 text-cyan-300 font-semibold">${
+                            u.verified ? 'Unverify' : 'Verify ✓'
+                          }</button>
+                            </div>
+                          </td>
+                        </tr>`
+                        )
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <!-- PASSWORD RESET SUPPORT INBOX -->
+              <section class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300">Password Reset Support Inbox (${state.supportChats.length} messages)</h3>
+                ${
+                  distinctSupportEmails.length === 0
+                    ? `<p class="text-xs text-zinc-500">No password reset support messages yet.</p>`
+                    : distinctSupportEmails
+                        .map((emailKey) => {
+                          const thread = state.supportChats.filter((m) => m.userEmail === emailKey);
+                          const threadHtml = thread
+                            .map(
+                              (m) =>
+                                '<div class="text-xs px-2.5 py-1.5 rounded-lg bg-zinc-900 text-zinc-200">' +
+                                '<strong class="text-zinc-400 mr-1.5">[' +
+                                esc(m.senderRole.toUpperCase()) +
+                                ']:</strong>' +
+                                esc(m.text) +
+                                '</div>'
+                            )
+                            .join('');
+                          return (
+                            '<div class="p-3 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">' +
+                            '<p class="text-xs font-bold text-fuchsia-400">Thread: ' +
+                            esc(emailKey) +
+                            '</p>' +
+                            '<div class="space-y-1.5 max-h-40 overflow-y-auto">' +
+                            threadHtml +
+                            '</div>' +
+                            '<div class="flex items-center gap-2">' +
+                            '<input type="text" data-support-reply-input="' +
+                            esc(emailKey) +
+                            '" placeholder="Reply to ' +
+                            esc(emailKey) +
+                            '..." class="flex-1 px-3 py-1.5 text-xs bg-zinc-900 text-white rounded-lg border border-zinc-800" />' +
+                            '<button type="button" data-support-reply-send="' +
+                            esc(emailKey) +
+                            '" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold">Reply</button>' +
+                            '</div>' +
+                            '</div>'
+                          );
+                        })
+                        .join('')
+                }
+              </section>
+            </div>
+          </main>
+        `;
+      }
+
+      // ======================================================================
+      // 12. MODALS (COMPOSER, COMMENTS, STORIES, GROUPS, GAMING SYNC, GIFS)
+      // ======================================================================
+      function renderModals(me) {
+        let html = '';
+
+        // 1. Post / Vertical Clip Composer Modal
+        if (state.composerOpen) {
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+              <form id="composer-form" class="w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3.5 shadow-2xl">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white">${
+                    state.duetSourcePostId
+                      ? 'Create Duet / Stitch Clip'
+                      : state.composerIsClip
+                      ? 'Publish Vertical Video Clip'
+                      : 'Create Social Post'
+                  }</h3>
+                  <button type="button" data-action="close-composer" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+
+                <textarea rows="3" id="composer-text" placeholder="Write a caption, gaming highlight note, or @mention..." class="w-full p-3 text-sm bg-zinc-900 text-white rounded-xl border border-zinc-800 focus:outline-none focus:border-fuchsia-500">${esc(state.composerText)}</textarea>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <label class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-200 hover:border-fuchsia-500 cursor-pointer flex items-center gap-1.5">
+                    <i data-lucide="upload" class="w-3.5 h-3.5 text-fuchsia-400"></i>
+                    Upload Photo/Video
+                    <input type="file" id="composer-file" accept="image/*,video/*" class="hidden" />
+                  </label>
+
+                  <button type="button" data-open-gif="composer" class="px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-fuchsia-400">+ Tenor GIF</button>
+
+                  ${SAMPLE_CLIP_URLS.map(
+                    (s, i) =>
+                      `<button type="button" data-sample-clip="${i}" class="px-2.5 py-1.5 rounded-xl bg-indigo-950/60 border border-indigo-500/30 text-[11px] text-indigo-300">${esc(s.label)}</button>`
+                  ).join('')}
+                </div>
+
+                ${
+                  state.composerMediaType !== 'none' && state.composerMediaUrl
+                    ? `<div class="space-y-2">
+                        <div class="flex items-center justify-between text-xs text-emerald-400">
+                          <span>Attached ${esc(state.composerMediaType.toUpperCase())}</span>
+                          <button type="button" data-action="clear-composer-media" class="text-rose-400">Remove</button>
+                        </div>
+                        <input type="text" id="composer-sound-title" value="${esc(state.composerSoundTitle)}" placeholder="Sound track title (optional)..." class="w-full px-3 py-1.5 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                      </div>`
+                    : ''
+                }
+
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-xs font-bold text-white">Publish Now</button>
+              </form>
+            </div>
+          `;
+        }
+
+        // 2. Comments Drawer
+        if (state.activeCommentPostId) {
+          const target = state.posts.find((p) => p.id === state.activeCommentPostId);
+          if (target) {
+            html += `
+              <div class="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4">
+                <div class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-t-3xl sm:rounded-2xl p-4 space-y-3 max-h-[80dvh] flex flex-col">
+                  <div class="flex items-center justify-between border-b border-zinc-800 pb-2">
+                    <h3 class="text-xs font-bold text-white">Comments (${(target.comments || []).length})</h3>
+                    <button type="button" data-action="close-comments" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                  </div>
+                  <div class="flex-1 overflow-y-auto space-y-2.5 min-h-[150px]">
+                    ${
+                      (target.comments || []).length === 0
+                        ? `<p class="text-xs text-zinc-500 text-center py-6">No comments yet. Drop the first reply or Tenor GIF!</p>`
+                        : (target.comments || [])
+                            .map((c) => {
+                              const ca = state.users.find((u) => u.id === c.authorId) || me;
+                              return `
+                                <div class="flex gap-2.5">
+                                  <img src="${esc(ca.avatar)}" alt="${esc(ca.displayName)}" class="w-7 h-7 rounded-full object-cover shrink-0" />
+                                  <div class="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs space-y-1 flex-1">
+                                    <p class="font-bold text-zinc-200">${esc(ca.displayName)}</p>
+                                    ${c.text ? `<p class="text-zinc-300">${esc(c.text)}</p>` : ''}
+                                    ${c.gifUrl ? `<img src="${esc(c.gifUrl)}" alt="Comment GIF" class="rounded-lg max-h-32" />` : ''}
+                                  </div>
+                                </div>
+                              `;
+                            })
+                            .join('')
+                    }
+                  </div>
+                  ${
+                    state.commentGifUrl
+                      ? `<div class="flex items-center justify-between px-3 py-1 rounded-lg bg-fuchsia-950/40 text-xs text-fuchsia-200">
+                          <span>GIF attached</span>
+                          <button type="button" data-action="clear-comment-gif"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                        </div>`
+                      : ''
+                  }
+                  <form id="comment-form" class="flex items-center gap-2 pt-2 border-t border-zinc-800">
+                    <button type="button" data-open-gif="comment" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-bold text-fuchsia-400">GIF</button>
+                    <input type="text" id="comment-text-input" value="${esc(state.commentText)}" placeholder="Add a comment..." class="flex-1 px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                    <button type="submit" class="p-2 rounded-xl bg-fuchsia-600 text-white"><i data-lucide="send" class="w-4 h-4"></i></button>
+                  </form>
+                </div>
+              </div>
+            `;
+          }
+        }
+
+        // 3. 24-Hour Story Creator Modal
+        if (state.storyCreatorOpen) {
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+              <form id="story-creator-form" class="w-full max-w-sm bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white">Post 24-Hour Story</h3>
+                  <button type="button" data-action="close-story-creator" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  ${['text', 'image', 'gif']
+                    .map(
+                      (t) => `
+                    <button type="button" data-story-type="${t}" class="py-1.5 rounded-xl text-xs font-bold uppercase ${
+                        state.storyMediaType === t ? 'bg-fuchsia-600 text-white' : 'bg-zinc-900 text-zinc-400'
+                      }">${t}</button>`
+                    )
+                    .join('')}
+                </div>
+                ${
+                  state.storyMediaType === 'image' || state.storyMediaType === 'video'
+                    ? `<label class="block p-3 rounded-xl bg-zinc-900 border border-dashed border-zinc-700 text-center text-xs text-zinc-300 cursor-pointer">
+                        Choose Story Photo / Video
+                        <input type="file" id="story-file-input" accept="image/*,video/*" class="hidden" />
+                      </label>`
+                    : ''
+                }
+                ${
+                  state.storyMediaType === 'gif'
+                    ? `<button type="button" data-open-gif="story" class="w-full py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-bold text-fuchsia-400">Pick Tenor GIF for Story</button>`
+                    : ''
+                }
+                <input type="text" id="story-text-input" value="${esc(state.storyText)}" placeholder="Story caption or status text..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-xs font-bold text-white">Share Story (24h)</button>
+              </form>
+            </div>
+          `;
+        }
+
+        // 4. Story Viewer Modal
+        if (state.viewingStoryId) {
+          const st = state.stories.find((s) => s.id === state.viewingStoryId);
+          if (st) {
+            const stAuthor = state.users.find((u) => u.id === st.authorId) || me;
+            html += `
+              <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/95 p-4">
+                <div class="w-full max-w-sm h-[80dvh] rounded-3xl overflow-hidden relative flex flex-col justify-between bg-gradient-to-br from-fuchsia-700 to-indigo-900 border border-white/15">
+                  ${
+                    st.mediaUrl && st.mediaType === 'video'
+                      ? `<video src="${esc(st.mediaUrl)}" autoplay loop playsinline class="absolute inset-0 w-full h-full object-cover"></video>`
+                      : ''
+                  }
+                  ${
+                    st.mediaUrl && (st.mediaType === 'image' || st.mediaType === 'gif')
+                      ? `<img src="${esc(st.mediaUrl)}" alt="Story" class="absolute inset-0 w-full h-full object-cover" />`
+                      : ''
+                  }
+                  <div class="relative z-10 p-4 flex items-center justify-between bg-gradient-to-b from-black/70 to-transparent">
+                    <div class="flex items-center gap-2">
+                      <img src="${esc(stAuthor.avatar)}" alt="${esc(stAuthor.displayName)}" class="w-8 h-8 rounded-full object-cover" />
+                      <div>
+                        <p class="text-xs font-bold text-white">${esc(stAuthor.displayName)}</p>
+                        <p class="text-[10px] text-zinc-300">${formatRelTime(st.createdAt)} ago</p>
+                      </div>
+                    </div>
+                    <button type="button" data-action="close-story-viewer" class="p-1.5 rounded-full bg-black/50 text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                  </div>
+                  ${
+                    st.text
+                      ? `<div class="relative z-10 px-6 text-center"><p class="text-lg font-extrabold text-white drop-shadow-lg">${esc(st.text)}</p></div>`
+                      : ''
+                  }
+                  <form id="story-reply-form" class="relative z-10 p-3 bg-gradient-to-t from-black/80 to-transparent flex items-center gap-2">
+                    <input type="text" id="story-reply-input" value="${esc(state.storyReplyText)}" placeholder="Reply to ${esc(stAuthor.displayName)} via DM..." class="flex-1 px-3 py-2 text-xs bg-black/60 text-white rounded-xl border border-white/20" />
+                    <button type="submit" class="p-2 rounded-xl bg-fuchsia-600 text-white"><i data-lucide="send" class="w-4 h-4"></i></button>
+                  </form>
+                </div>
+              </div>
+            `;
+          }
+        }
+
+        // 5. Profile & Banner Editor Modal
+        if (state.editingProfile) {
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+              <form id="profile-edit-form" class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3 max-h-[85dvh] overflow-y-auto">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white">Edit Profile &amp; Account Banner</h3>
+                  <button type="button" data-action="close-profile-editor" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Display Name</label>
+                  <input type="text" id="edit-display-name" value="${esc(state.editDisplayName)}" class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-zinc-400 mb-1">Bio</label>
+                  <textarea rows="2" id="edit-bio" class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800">${esc(state.editBio)}</textarea>
+                </div>
+                <div class="flex items-center gap-2">
+                  <label class="flex-1 py-2 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-center font-semibold text-zinc-200 cursor-pointer">
+                    Upload Profile Photo
+                    <input type="file" id="edit-avatar-file" accept="image/*" class="hidden" />
+                  </label>
+                  <label class="flex-1 py-2 px-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-center font-semibold text-zinc-200 cursor-pointer">
+                    Upload Banner (Img/Vid)
+                    <input type="file" id="edit-banner-file" accept="image/*,video/*" class="hidden" />
+                  </label>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                  <button type="button" data-open-gif="banner" class="px-3 py-1.5 rounded-xl bg-fuchsia-600/20 border border-fuchsia-500/40 text-xs font-bold text-fuchsia-300">Choose Tenor GIF Banner</button>
+                  <label class="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+                    <input type="checkbox" id="edit-banner-live" ${state.editBannerLive ? 'checked' : ''} />
+                    LIVE BANNER badge
+                  </label>
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-xs font-bold text-white">Save Profile</button>
+              </form>
+            </div>
+          `;
+        }
+
+        // 6. Xbox / PlayStation / Steam Activity Sync Modal
+        if (state.gamingModalOpen) {
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+              <form id="gaming-sync-form" class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3 max-h-[88dvh] overflow-y-auto">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+                    <i data-lucide="gamepad-2" class="w-4 h-4 text-emerald-400"></i>
+                    Xbox, PlayStation &amp; Steam Activity Sync
+                  </h3>
+                  <button type="button" data-action="close-gaming-sync" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  ${['Steam', 'Xbox', 'PlayStation']
+                    .map(
+                      (p) => `
+                    <button type="button" data-gaming-plat="${p}" class="py-1.5 rounded-xl text-xs font-bold ${
+                        state.selectedPlatform === p ? 'bg-emerald-600 text-white' : 'bg-zinc-900 text-zinc-400'
+                      }">${p}</button>`
+                    )
+                    .join('')}
+                </div>
+                <div class="space-y-2">
+                  <input type="text" id="gaming-steam-input" value="${esc(state.steamInput)}" placeholder="Steam Vanity ID or 64-bit SteamID..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                  <input type="text" id="gaming-xbox-input" value="${esc(state.xboxInput)}" placeholder="Xbox Live Gamertag..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                  <input type="text" id="gaming-psn-input" value="${esc(state.psnInput)}" placeholder="PlayStation Network Online ID..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                </div>
+                <button type="button" data-action="check-real-activity" class="w-full py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5 ${state.checkingActivity ? 'animate-spin' : ''}"></i>
+                  Check Live ${esc(state.selectedPlatform)} Activity
+                </button>
+                ${
+                  state.activityCheckStatus
+                    ? `<p class="text-[11px] text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 rounded-xl px-3 py-2">${esc(state.activityCheckStatus)}</p>`
+                    : ''
+                }
+                <div class="space-y-1.5 pt-1 border-t border-zinc-800">
+                  <label class="block text-[11px] text-zinc-400">Currently Playing (Search Steam Store or Type Game)</label>
+                  <div class="flex items-center gap-1.5">
+                    <input type="text" id="gaming-search-query" value="${esc(state.gameSearchQuery)}" placeholder="Search game title..." class="flex-1 px-3 py-1.5 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                    <button type="button" data-action="search-steam-games" class="px-3 py-1.5 rounded-xl bg-zinc-800 text-xs font-bold text-white">Search</button>
+                  </div>
+                  ${
+                    state.gameSearchResults.length > 0
+                      ? `<div class="grid grid-cols-1 gap-1 max-h-28 overflow-y-auto">
+                          ${state.gameSearchResults
+                            .map(
+                              (item) =>
+                                `<button type="button" data-pick-game="${esc(item.name)}" class="text-left px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs text-zinc-200 truncate">${esc(item.name)}</button>`
+                            )
+                            .join('')}
+                        </div>`
+                      : ''
+                  }
+                  <input type="text" id="gaming-selected-game" value="${esc(state.selectedGameTitle)}" placeholder="Active game shown on your profile..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-xs font-bold text-white">Save &amp; Broadcast Gaming Status</button>
+              </form>
+            </div>
+          `;
+        }
+
+        // 7. Create Custom Multi-Member Group Chat Modal
+        if (state.newGroupModalOpen) {
+          const candidates = state.users
+            .filter((u) => u.id !== me.id)
+            .filter((u) => {
+              const q = state.newGroupMemberSearch.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                (u.displayName || '').toLowerCase().includes(q) ||
+                (u.username || '').toLowerCase().includes(q)
+              );
+            });
+
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+              <form id="new-group-form" class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3.5 shadow-2xl max-h-[85dvh] flex flex-col">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <i data-lucide="users" class="w-4 h-4 text-fuchsia-400"></i>
+                    Create Custom Group Chat
+                  </h3>
+                  <button type="button" data-action="close-new-group" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+
+                <div class="space-y-3 overflow-y-auto pr-1 flex-1">
+                  <div>
+                    <label class="block text-[11px] font-medium text-zinc-400 mb-1">Group Chat Name</label>
+                    <input type="text" id="new-group-name" value="${esc(state.newGroupName)}" placeholder="e.g. Weekend Ranked Squad..." required class="w-full px-3 py-2 text-sm bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-3">
+                    <div>
+                      <label class="block text-[11px] font-medium text-zinc-400 mb-1">Group Icon</label>
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        ${['🎮', '🔥', '🎬', '⚡', '🏆', '💬', '👾', '🎧']
+                          .map(
+                            (em) => `
+                          <button type="button" data-group-icon="${em}" class="w-8 h-8 rounded-lg text-sm flex items-center justify-center border ${
+                              state.newGroupIcon === em
+                                ? 'bg-fuchsia-600/30 border-fuchsia-400'
+                                : 'bg-zinc-900 border-zinc-800'
+                            }">${em}</button>`
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-medium text-zinc-400 mb-1">Accent Color</label>
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        {[
+                          'from-fuchsia-600 to-indigo-600',
+                          'from-cyan-500 to-blue-600',
+                          'from-emerald-500 to-teal-600',
+                          'from-amber-500 to-rose-600'
+                        ]
+                          .map(
+                            (grad) => `
+                          <button type="button" data-group-color="${grad}" class="w-8 h-8 rounded-lg bg-gradient-to-br ${grad} border-2 ${
+                              state.newGroupColor === grad ? 'border-white scale-105' : 'border-transparent opacity-75'
+                            }"></button>`
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="block text-[11px] font-medium text-zinc-400 mb-1">Invite Members (${state.newGroupMemberIds.length} selected)</label>
+                    <input type="text" id="new-group-member-search" value="${esc(state.newGroupMemberSearch)}" placeholder="Search registered users..." class="w-full px-3 py-1.5 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800 mb-2" />
+                    <div class="space-y-1.5 max-h-40 overflow-y-auto">
+                      ${
+                        candidates.length === 0
+                          ? `<p class="text-xs text-zinc-500">No other registered users available yet.</p>`
+                          : candidates
+                              .map((u) => {
+                                const checked = state.newGroupMemberIds.includes(u.id);
+                                return `
+                                  <button type="button" data-toggle-group-member="${esc(u.id)}" class="w-full flex items-center justify-between px-3 py-2 rounded-xl border text-left ${
+                                    checked
+                                      ? 'bg-fuchsia-600/20 border-fuchsia-500/40 text-white'
+                                      : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+                                  }">
+                                    <span class="text-xs font-semibold">${esc(u.displayName)} (@${esc(u.username)})</span>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                      checked ? 'bg-fuchsia-600 text-white' : 'bg-zinc-800 text-zinc-400'
+                                    }">${checked ? 'Added ✓' : 'Add'}</span>
+                                  </button>
+                                `;
+                              })
+                              .join('')
+                      }
+                    </div>
+                  </div>
+                </div>
+
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 text-xs font-bold text-white">Create Group Chat</button>
+              </form>
+            </div>
+          `;
+        }
+
+        // 8. Group Info, Rename, Add Members & Leave Modal
+        if (state.groupInfoOpen && state.selectedGroupId) {
+          const grp = state.groupChats.find((g) => g.id === state.selectedGroupId);
+          if (grp) {
+            const memberIds = grp.memberIds || [];
+            const nonMembers = state.users.filter((u) => !memberIds.includes(u.id));
+            html += `
+              <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+                <div class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-4 shadow-2xl max-h-[85dvh] flex flex-col">
+                  <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-white">Group Settings &amp; Members</h3>
+                    <button type="button" data-action="close-group-info" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                  </div>
+                  <form id="rename-group-form" class="flex items-center gap-2">
+                    <input type="text" id="rename-group-input" value="${esc(state.editingGroupName)}" class="flex-1 px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                    <button type="submit" class="px-3 py-2 rounded-xl bg-indigo-600 text-xs font-semibold text-white">Rename</button>
+                  </form>
+                  <div class="overflow-y-auto space-y-3 flex-1 pr-1">
+                    <div>
+                      <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Members (${memberIds.length})</p>
+                      <div class="space-y-1.5">
+                        ${memberIds
+                          .map((mId) => {
+                            const mu = state.users.find((u) => u.id === mId);
+                            if (!mu) return '';
+                            return `<div class="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white">
+                              <span>${esc(mu.displayName)} (@${esc(mu.username)})</span>
+                              ${mId === grp.creatorId ? '<span class="text-[10px] text-amber-300 font-bold">Creator</span>' : ''}
+                            </div>`;
+                          })
+                          .join('')}
+                      </div>
+                    </div>
+                    ${
+                      nonMembers.length > 0
+                        ? `<div>
+                            <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Add Members</p>
+                            <div class="space-y-1.5">
+                              ${nonMembers
+                                .map(
+                                  (u) => `
+                                <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-900/70 border border-zinc-800 text-xs text-zinc-200">
+                                  <span>${esc(u.displayName)} (@${esc(u.username)})</span>
+                                  <button type="button" data-add-group-member="${esc(u.id)}" class="px-2.5 py-1 rounded-lg bg-fuchsia-600 text-[11px] font-bold text-white">+ Add</button>
+                                </div>`
+                                )
+                                .join('')}
+                            </div>
+                          </div>`
+                        : ''
+                    }
+                  </div>
+                  <button type="button" data-action="leave-group" class="w-full py-2 rounded-xl bg-rose-950/70 hover:bg-rose-900/70 border border-rose-500/40 text-xs font-bold text-rose-300">Leave Group Chat</button>
+                </div>
+              </div>
+            `;
+          }
+        }
+
+        // 9. New Discord Channel Modal
+        if (state.newChannelModalOpen) {
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+              <form id="new-channel-form" class="w-full max-w-sm bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white">Create Server Channel</h3>
+                  <button type="button" data-action="close-new-channel" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <input type="text" id="new-channel-name" value="${esc(state.newChannelName)}" placeholder="channel-name (e.g. ranked-squad)" required class="w-full px-3 py-2 text-sm bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                <input type="text" id="new-channel-desc" value="${esc(state.newChannelDesc)}" placeholder="Channel description..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                <button type="submit" class="w-full py-2 rounded-xl bg-indigo-600 text-xs font-semibold text-white">Create Channel</button>
+              </form>
+            </div>
+          `;
+        }
+
+        // 10. LFG Squad Modal
+        if (state.squadModalOpen) {
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+              <form id="squad-form" class="w-full max-w-sm bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-sm font-bold text-white">Create LFG Squad Invite</h3>
+                  <button type="button" data-action="close-squad-modal" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <select id="squad-platform" class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800">
+                  <option value="Cross-Play">Cross-Play</option>
+                  <option value="Xbox">Xbox</option>
+                  <option value="PlayStation">PlayStation</option>
+                  <option value="Steam">Steam / PC</option>
+                </select>
+                <input type="text" id="squad-game" value="${esc(state.squadGame)}" placeholder="Game title..." required class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                <div class="grid grid-cols-2 gap-2">
+                  <input type="number" id="squad-max" min="2" max="16" value="${state.squadMaxPlayers}" class="px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                  <input type="text" id="squad-voice" value="${esc(state.squadVoiceTag)}" placeholder="Mic On • Ranked" class="px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                </div>
+                <input type="text" id="squad-note" value="${esc(state.squadNote)}" placeholder="Lobby note..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 text-xs font-bold text-white">Post Squad Invite</button>
+              </form>
+            </div>
+          `;
+        }
+
+        // 11. Notifications Drawer
+        if (state.notifDrawerOpen) {
+          const myNotifs = state.notifications.filter((n) => n.userId === me.id);
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+              <div class="w-full max-w-md bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3 max-h-[80dvh] flex flex-col">
+                <div class="flex items-center justify-between border-b border-zinc-800 pb-2">
+                  <h3 class="text-sm font-bold text-white">Notifications</h3>
+                  <button type="button" data-action="close-notifications" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div class="flex-1 overflow-y-auto space-y-2">
+                  ${
+                    myNotifs.length === 0
+                      ? `<p class="text-xs text-zinc-500 text-center py-6">No notifications yet.</p>`
+                      : myNotifs
+                          .map(
+                            (n) => `
+                          <button type="button" data-notif-nav="${esc(n.targetTab || 'feed')}" class="w-full text-left p-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 flex items-center justify-between gap-2">
+                            <span>${esc(n.text)}</span>
+                            <span class="text-[10px] text-zinc-500 shrink-0">${formatRelTime(n.createdAt)}</span>
+                          </button>`
+                          )
+                          .join('')
+                  }
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        // 12. Admin Password Reset Modal
+        if (state.adminResetTargetId) {
+          const targetU = state.users.find((u) => u.id === state.adminResetTargetId);
+          if (targetU) {
+            html += `
+              <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+                <form id="admin-reset-form" class="w-full max-w-sm bg-zinc-950 border border-zinc-800 rounded-2xl p-4 space-y-3">
+                  <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-white">Reset User Password</h3>
+                    <button type="button" data-action="close-admin-reset" class="p-1 text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                  </div>
+                  <p class="text-xs text-zinc-400">Set new SHA-256 password for <strong class="text-white">${esc(targetU.email)}</strong></p>
+                  <input type="text" id="admin-new-pass-input" value="${esc(state.adminNewPassword)}" placeholder="Enter new password..." required class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                  <button type="submit" class="w-full py-2 rounded-xl bg-fuchsia-600 text-xs font-bold text-white">Update Password</button>
+                </form>
+              </div>
+            `;
+          }
+        }
+
+        // 13. Tenor GIF Search Modal
+        if (state.gifTarget) {
+          const filteredGifs = CURATED_GIFS.filter((g) => {
+            const q = state.gifQuery.trim().toLowerCase();
+            if (!q) return true;
+            return g.title.toLowerCase().includes(q) || g.tags.toLowerCase().includes(q);
+          });
+          html += `
+            <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+              <div class="w-full max-w-lg bg-zinc-950 border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[82dvh]">
+                <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-fuchsia-400"></i>
+                    <h3 class="text-sm font-bold text-white">Tenor GIF Search</h3>
+                  </div>
+                  <button type="button" data-action="close-gif-modal" class="p-1.5 rounded-lg text-zinc-400 hover:text-white"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>
+                <div class="p-3 border-b border-zinc-800 space-y-2">
+                  <input type="text" id="gif-search-input" value="${esc(state.gifQuery)}" placeholder="Search Tenor GIFs (gg, hype, fire, gamer, lol)..." class="w-full px-3 py-2 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                  <div class="flex items-center gap-2">
+                    <input type="url" id="gif-custom-url" value="${esc(state.customGifUrl)}" placeholder="Or paste any direct .gif URL..." class="flex-1 px-3 py-1.5 text-xs bg-zinc-900 text-white rounded-xl border border-zinc-800" />
+                    <button type="button" data-action="apply-custom-gif" class="px-3 py-1.5 rounded-xl bg-fuchsia-600 text-xs font-semibold text-white">Use URL</button>
+                  </div>
+                </div>
+                <div class="p-3 overflow-y-auto grid grid-cols-2 gap-2.5">
+                  ${filteredGifs
+                    .map(
+                      (g) => `
+                    <button type="button" data-pick-gif="${esc(g.url)}" class="group relative rounded-xl overflow-hidden border border-zinc-800 hover:border-fuchsia-500 bg-zinc-900 aspect-video text-left">
+                      <img src="${esc(g.url)}" alt="${esc(g.title)}" class="w-full h-full object-cover" />
+                      <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-2 py-1.5">
+                        <p class="text-[11px] font-semibold text-white truncate">${esc(g.title)}</p>
+                      </div>
+                    </button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        return html;
+      }
+
+      // ======================================================================
+      // 13. GLOBAL EVENT DELEGATION & INTERACTION HANDLERS
+      // ======================================================================
+      document.addEventListener('input', (e) => {
+        const id = e.target.id;
+        if (id === 'auth-display-name') state.authDisplayName = e.target.value;
+        else if (id === 'auth-username') state.authUsername = e.target.value;
+        else if (id === 'auth-email') state.authEmail = e.target.value;
+        else if (id === 'auth-password') state.authPassword = e.target.value;
+        else if (id === 'forgot-email-input') state.forgotEmail = e.target.value;
+        else if (id === 'forgot-msg-input') state.forgotMessage = e.target.value;
+        else if (id === 'composer-text') state.composerText = e.target.value;
+        else if (id === 'composer-sound-title') state.composerSoundTitle = e.target.value;
+        else if (id === 'comment-text-input') state.commentText = e.target.value;
+        else if (id === 'story-text-input') state.storyText = e.target.value;
+        else if (id === 'story-reply-input') state.storyReplyText = e.target.value;
+        else if (id === 'chat-text-input') state.chatInput = e.target.value;
+        else if (id === 'edit-display-name') state.editDisplayName = e.target.value;
+        else if (id === 'edit-bio') state.editBio = e.target.value;
+        else if (id === 'gaming-steam-input') state.steamInput = e.target.value;
+        else if (id === 'gaming-xbox-input') state.xboxInput = e.target.value;
+        else if (id === 'gaming-psn-input') state.psnInput = e.target.value;
+        else if (id === 'gaming-search-query') state.gameSearchQuery = e.target.value;
+        else if (id === 'gaming-selected-game') state.selectedGameTitle = e.target.value;
+        else if (id === 'new-group-name') state.newGroupName = e.target.value;
+        else if (id === 'new-group-member-search') {
+          state.newGroupMemberSearch = e.target.value;
+          render();
+        } else if (id === 'rename-group-input') state.editingGroupName = e.target.value;
+        else if (id === 'new-channel-name') state.newChannelName = e.target.value;
+        else if (id === 'new-channel-desc') state.newChannelDesc = e.target.value;
+        else if (id === 'squad-game') state.squadGame = e.target.value;
+        else if (id === 'squad-max') state.squadMaxPlayers = e.target.value;
+        else if (id === 'squad-voice') state.squadVoiceTag = e.target.value;
+        else if (id === 'squad-note') state.squadNote = e.target.value;
+        else if (id === 'admin-announcement-input') state.adminAnnouncementText = e.target.value;
+        else if (id === 'admin-new-pass-input') state.adminNewPassword = e.target.value;
+        else if (id === 'gif-search-input') {
+          state.gifQuery = e.target.value;
+          render();
+        } else if (id === 'gif-custom-url') state.customGifUrl = e.target.value;
+      });
+
+      document.addEventListener('change', async (e) => {
+        const id = e.target.id;
+        if (id === 'auth-keep-signed-in') {
+          state.keepSignedIn = e.target.checked;
+          render();
+        } else if (id === 'edit-banner-live') {
+          state.editBannerLive = e.target.checked;
+        } else if (id === 'squad-platform') {
+          state.squadPlatform = e.target.value;
+        } else if (id === 'composer-file') {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          if (f.type.startsWith('video/')) {
+            state.composerMediaType = 'video';
+            state.composerMediaUrl = await readFileAsDataUrl(f);
+            state.composerIsClip = true;
+          } else {
+            state.composerMediaType = 'image';
+            state.composerMediaUrl = await compressImageFile(f);
+          }
+          render();
+        } else if (id === 'story-file-input') {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          if (f.type.startsWith('video/')) {
+            state.storyMediaType = 'video';
+            state.storyMediaUrl = await readFileAsDataUrl(f);
+          } else {
+            state.storyMediaType = 'image';
+            state.storyMediaUrl = await compressImageFile(f);
+          }
+          showToast('Story media ready');
+          render();
+        } else if (id === 'chat-file-input') {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          if (f.type.startsWith('video/')) {
+            state.chatMediaType = 'video';
+            state.chatMediaUrl = await readFileAsDataUrl(f);
+          } else {
+            state.chatMediaType = 'image';
+            state.chatMediaUrl = await compressImageFile(f);
+          }
+          render();
+        } else if (id === 'edit-avatar-file') {
+          const f = e.target.files?.[0];
+          if (f) {
+            state.editAvatar = await compressImageFile(f, 400);
+            showToast('Avatar photo ready');
+          }
+        } else if (id === 'edit-banner-file') {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          if (f.type.startsWith('video/')) {
+            state.editBannerType = 'video';
+            state.editBannerUrl = await readFileAsDataUrl(f);
+            state.editBannerLive = true;
+          } else {
+            state.editBannerType = 'image';
+            state.editBannerUrl = await compressImageFile(f, 1100);
+          }
+          showToast('Banner media ready');
+          render();
+        }
+      });
+
+      document.addEventListener('submit', (e) => {
+        const id = e.target.id;
+        e.preventDefault();
+        const me = getCurrentUser();
+
+        if (id === 'auth-form') {
+          state.authError = '';
+          const emailClean = state.authEmail.trim().toLowerCase();
+          if (!emailClean || !state.authPassword) {
+            state.authError = 'Please enter both email and password.';
+            render();
+            return;
+          }
+          const hashed = sha256Sync(state.authPassword);
+
+          if (state.authMode === 'login') {
+            const matched = state.users.find((u) => (u.email || '').toLowerCase() === emailClean);
+            if (!matched) {
+              state.authError = 'No account found with this email address.';
+              render();
+              return;
+            }
+            if (matched.passwordHash !== hashed) {
+              state.authError = 'Incorrect password. Use "Forgot password?" to chat with Admin.';
+              render();
+              return;
+            }
+            state.currentUserId = matched.id;
+            state.authPassword = '';
+            syncSessionStorage();
+            showToast(`Welcome back, ${matched.displayName}!`);
+            render();
+          } else {
+            if (!state.authDisplayName.trim() || !state.authUsername.trim()) {
+              state.authError = 'Display name and username are required.';
+              render();
+              return;
+            }
+            const cleanUname = state.authUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+            if (!cleanUname) {
+              state.authError = 'Enter a valid alphanumeric username.';
+              render();
+              return;
+            }
+            if (state.users.some((u) => (u.email || '').toLowerCase() === emailClean)) {
+              state.authError = 'An account with this email already exists.';
+              render();
+              return;
+            }
+            if (state.users.some((u) => (u.username || '').toLowerCase() === cleanUname)) {
+              state.authError = 'That username is already taken.';
+              render();
+              return;
+            }
+            const newUser = {
+              id: 'user_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              email: emailClean,
+              passwordHash: hashed,
+              displayName: state.authDisplayName.trim(),
+              username: cleanUname,
+              bio: 'New on PulseHub!',
+              avatar: DEFAULT_AVATAR,
+              bannerUrl: DEFAULT_BANNER,
+              bannerType: 'image',
+              bannerLive: false,
+              verified: emailClean === ADMIN_EMAIL,
+              presence: 'Online',
+              followers: [],
+              following: [],
+              gaming: { xbox: '', psn: '', steam: '', currentGame: '', activePlatform: '', lastCheckedAt: 0 },
+              createdAt: Date.now()
+            };
+            state.users.push(newUser);
+            saveLocal('users', state.users);
+            state.currentUserId = newUser.id;
+            state.authPassword = '';
+            syncSessionStorage();
+            showToast(`Account created! Welcome, ${newUser.displayName}`);
+            render();
+          }
+        } else if (id === 'forgot-form') {
+          const em = state.forgotEmail.trim().toLowerCase();
+          if (!em || !state.forgotMessage.trim()) return;
+          state.supportChats.push({
+            id: 'sup_' + Date.now(),
+            userEmail: em,
+            senderRole: 'user',
+            text: state.forgotMessage.trim(),
+            createdAt: Date.now()
+          });
+          saveLocal('support_chats', state.supportChats);
+          state.forgotMessage = '';
+          const adminU = state.users.find((u) => (u.email || '').toLowerCase() === ADMIN_EMAIL);
+          if (adminU) {
+            pushNotification(adminU.id, 'support', `Password reset request from ${em}`, 'admin');
+          }
+          showToast('Message sent directly to Admin');
+          render();
+        } else if (id === 'composer-form' && me) {
+          if (!state.composerText.trim() && state.composerMediaType === 'none') {
+            showToast('Write something or attach media first');
+            return;
+          }
+          const duetSrc = state.duetSourcePostId
+            ? state.posts.find((p) => p.id === state.duetSourcePostId)
+            : null;
+          const isClip = state.composerIsClip || state.composerMediaType === 'video' || Boolean(duetSrc);
+          const newPost = {
+            id: 'post_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            authorId: me.id,
+            text: state.composerText.trim(),
+            mediaUrl: state.composerMediaType === 'none' ? '' : state.composerMediaUrl.trim(),
+            mediaType: state.composerMediaType,
+            isClip,
+            soundTitle: state.composerSoundTitle.trim() || `Original Sound - ${me.displayName}`,
+            duetOf: duetSrc
+              ? { postId: duetSrc.id, authorId: duetSrc.authorId, mediaUrl: duetSrc.mediaUrl, mediaType: duetSrc.mediaType }
+              : null,
+            repostOf: null,
+            likes: [],
+            reposts: [],
+            views: 1,
+            comments: [],
+            createdAt: Date.now()
+          };
+          state.posts.unshift(newPost);
+          saveLocal('posts', state.posts);
+          triggerMentions(newPost.text, isClip ? 'clips' : 'feed');
+          state.composerText = '';
+          state.composerMediaUrl = '';
+          state.composerMediaType = 'none';
+          state.composerSoundTitle = '';
+          state.duetSourcePostId = '';
+          state.composerOpen = false;
+          state.activeTab = isClip ? 'clips' : 'feed';
+          showToast(isClip ? 'Clip published to For You!' : 'Post published!');
+          render();
+        } else if (id === 'comment-form' && me && state.activeCommentPostId) {
+          if (!state.commentText.trim() && !state.commentGifUrl.trim()) return;
+          const target = state.posts.find((p) => p.id === state.activeCommentPostId);
+          if (target) {
+            target.comments = target.comments || [];
+            target.comments.push({
+              id: 'cmt_' + Date.now(),
+              authorId: me.id,
+              text: state.commentText.trim(),
+              gifUrl: state.commentGifUrl.trim(),
+              createdAt: Date.now()
+            });
+            saveLocal('posts', state.posts);
+            pushNotification(target.authorId, 'comment', `@${me.username} commented on your post`, 'clips');
+            triggerMentions(state.commentText, 'clips');
+          }
+          state.commentText = '';
+          state.commentGifUrl = '';
+          render();
+        } else if (id === 'story-creator-form' && me) {
+          if (state.storyMediaType === 'text' && !state.storyText.trim()) {
+            showToast('Enter text for your story');
+            return;
+          }
+          if (state.storyMediaType !== 'text' && !state.storyMediaUrl.trim()) {
+            showToast('Attach media for your story');
+            return;
+          }
+          state.stories.unshift({
+            id: 'story_' + Date.now(),
+            authorId: me.id,
+            mediaType: state.storyMediaType,
+            mediaUrl: state.storyMediaType === 'text' ? '' : state.storyMediaUrl,
+            text: state.storyText.trim(),
+            createdAt: Date.now()
+          });
+          saveLocal('stories', state.stories);
+          state.storyText = '';
+          state.storyMediaUrl = '';
+          state.storyMediaType = 'text';
+          state.storyCreatorOpen = false;
+          showToast('24-hour story posted!');
+          render();
+        } else if (id === 'story-reply-form' && me && state.viewingStoryId) {
+          const st = state.stories.find((s) => s.id === state.viewingStoryId);
+          if (!st || !state.storyReplyText.trim()) return;
+          if (st.authorId === me.id) {
+            showToast('Cannot DM reply to your own story');
+            return;
+          }
+          state.messages.push({
+            id: 'msg_' + Date.now(),
+            scope: 'dm',
+            channelId: null,
+            groupId: null,
+            senderId: me.id,
+            recipientId: st.authorId,
+            text: `Replied to your story: "${state.storyReplyText.trim()}"`,
+            mediaUrl: '',
+            mediaType: 'none',
+            reactions: {},
+            createdAt: Date.now()
+          });
+          saveLocal('messages', state.messages);
+          pushNotification(st.authorId, 'story_reply', `@${me.username} replied to your story`, 'chat');
+          state.storyReplyText = '';
+          state.viewingStoryId = '';
+          state.chatMode = 'dm';
+          state.selectedDmUserId = st.authorId;
+          state.activeTab = 'chat';
+          showToast('Story reply sent to DM!');
+          render();
+        } else if (id === 'chat-form' && me) {
+          if (!state.chatInput.trim() && state.chatMediaType === 'none') return;
+          if (state.chatMode === 'dm' && !state.selectedDmUserId) {
+            showToast('Select a user for DM');
+            return;
+          }
+          if (state.chatMode === 'group' && !state.selectedGroupId) {
+            showToast('Select or create a group chat first');
+            return;
+          }
+          const replyObj = state.replyingToMsgId
+            ? state.messages.find((m) => m.id === state.replyingToMsgId)
+            : null;
+          const msg = {
+            id: 'msg_' + Date.now(),
+            scope: state.chatMode,
+            channelId: state.chatMode === 'channel' ? state.selectedChannelId : null,
+            groupId: state.chatMode === 'group' ? state.selectedGroupId : null,
+            senderId: me.id,
+            recipientId: state.chatMode === 'dm' ? state.selectedDmUserId : null,
+            text: state.chatInput.trim(),
+            mediaUrl: state.chatMediaType === 'none' ? '' : state.chatMediaUrl,
+            mediaType: state.chatMediaType,
+            audioDuration: state.chatAudioDuration,
+            replyTo: replyObj ? { id: replyObj.id, text: replyObj.text || replyObj.mediaType.toUpperCase() } : null,
+            reactions: {},
+            createdAt: Date.now()
+          };
+          state.messages.push(msg);
+          saveLocal('messages', state.messages);
+          if (state.chatMode === 'dm' && state.selectedDmUserId) {
+            pushNotification(state.selectedDmUserId, 'dm', `New DM from @${me.username}`, 'chat');
+          }
+          triggerMentions(msg.text, 'chat');
+          state.chatInput = '';
+          state.chatMediaUrl = '';
+          state.chatMediaType = 'none';
+          state.chatAudioDuration = 0;
+          state.replyingToMsgId = '';
+          render();
+        } else if (id === 'new-group-form' && me) {
+          if (!state.newGroupName.trim()) return;
+          const members = Array.from(new Set([me.id, ...state.newGroupMemberIds]));
+          const grp = {
+            id: 'grp_' + Date.now(),
+            name: state.newGroupName.trim(),
+            icon: state.newGroupIcon || '🎮',
+            color: state.newGroupColor || 'from-fuchsia-600 to-indigo-600',
+            creatorId: me.id,
+            memberIds: members,
+            createdAt: Date.now()
+          };
+          state.groupChats.unshift(grp);
+          saveLocal('group_chats', state.groupChats);
+          state.messages.push({
+            id: 'msg_' + Date.now() + '_grp',
+            scope: 'group',
+            channelId: null,
+            groupId: grp.id,
+            senderId: me.id,
+            recipientId: null,
+            text: `Created group "${grp.name}" with ${members.length} members.`,
+            mediaUrl: '',
+            mediaType: 'none',
+            reactions: {},
+            createdAt: Date.now()
+          });
+          saveLocal('messages', state.messages);
+          state.selectedGroupId = grp.id;
+          state.chatMode = 'group';
+          state.newGroupName = '';
+          state.newGroupMemberIds = [];
+          state.newGroupModalOpen = false;
+          showToast(`Group "${grp.name}" created!`);
+          render();
+        } else if (id === 'rename-group-form' && state.selectedGroupId) {
+          const grp = state.groupChats.find((g) => g.id === state.selectedGroupId);
+          if (grp && state.editingGroupName.trim()) {
+            grp.name = state.editingGroupName.trim();
+            saveLocal('group_chats', state.groupChats);
+            showToast('Group renamed');
+            render();
+          }
+        } else if (id === 'new-channel-form') {
+          const slug = state.newChannelName.trim().toLowerCase().replace(/[^a-z0-9-]/g, '-');
+          if (!slug) return;
+          const ch = { id: 'ch_' + Date.now(), name: slug, description: state.newChannelDesc.trim() || 'Community channel' };
+          state.channels.push(ch);
+          saveLocal('channels', state.channels);
+          state.selectedChannelId = ch.id;
+          state.chatMode = 'channel';
+          state.newChannelName = '';
+          state.newChannelDesc = '';
+          state.newChannelModalOpen = false;
+          showToast(`Created #${slug}`);
+          render();
+        } else if (id === 'squad-form' && me) {
+          if (!state.squadGame.trim()) return;
+          const sq = {
+            id: 'sqd_' + Date.now(),
+            hostId: me.id,
+            platform: state.squadPlatform,
+            game: state.squadGame.trim(),
+            maxPlayers: Number(state.squadMaxPlayers) || 4,
+            voiceTag: state.squadVoiceTag.trim() || 'Mic On',
+            note: state.squadNote.trim() || 'Looking for teammates!',
+            members: [me.id],
+            createdAt: Date.now()
+          };
+          state.squads.unshift(sq);
+          saveLocal('squads', state.squads);
+          if (state.squadTargetScope === 'feed') {
+            state.posts.unshift({
+              id: 'post_' + Date.now() + '_sqd',
+              authorId: me.id,
+              text: `LFG Squad Invite: ${sq.game} (${sq.platform}) — ${sq.note}`,
+              mediaUrl: '',
+              mediaType: 'none',
+              isClip: false,
+              squadId: sq.id,
+              likes: [],
+              reposts: [],
+              views: 1,
+              comments: [],
+              createdAt: Date.now()
+            });
+            saveLocal('posts', state.posts);
+          } else {
+            state.messages.push({
+              id: 'msg_' + Date.now() + '_sqd',
+              scope: state.chatMode,
+              channelId: state.chatMode === 'channel' ? state.selectedChannelId : null,
+              groupId: state.chatMode === 'group' ? state.selectedGroupId : null,
+              senderId: me.id,
+              recipientId: state.chatMode === 'dm' ? state.selectedDmUserId : null,
+              text: sq.note,
+              mediaUrl: '',
+              mediaType: 'none',
+              squadId: sq.id,
+              reactions: {},
+              createdAt: Date.now()
+            });
+            saveLocal('messages', state.messages);
+          }
+          state.squadGame = '';
+          state.squadNote = '';
+          state.squadModalOpen = false;
+          showToast('LFG Squad Invite posted!');
+          render();
+        } else if (id === 'profile-edit-form' && me) {
+          me.displayName = state.editDisplayName.trim() || me.displayName;
+          me.bio = state.editBio.trim();
+          me.avatar = state.editAvatar || DEFAULT_AVATAR;
+          me.bannerUrl = state.editBannerUrl || DEFAULT_BANNER;
+          me.bannerType = state.editBannerType;
+          me.bannerLive = state.editBannerLive;
+          saveLocal('users', state.users);
+          state.editingProfile = false;
+          showToast('Profile & banner updated!');
+          render();
+        } else if (id === 'gaming-sync-form' && me) {
+          me.presence = state.presenceInput;
+          me.gaming = {
+            xbox: state.xboxInput.trim(),
+            psn: state.psnInput.trim(),
+            steam: state.steamInput.trim(),
+            activePlatform: state.selectedPlatform,
+            currentGame: state.selectedGameTitle.trim(),
+            lastCheckedAt: Date.now()
+          };
+          saveLocal('users', state.users);
+          state.gamingModalOpen = false;
+          showToast('Gaming activity synced to profile!');
+          render();
+        } else if (id === 'admin-announcement-form' && isCurrentUserAdmin()) {
+          if (!state.adminAnnouncementText.trim()) return;
+          state.announcement = {
+            id: 'ann_' + Date.now(),
+            text: state.adminAnnouncementText.trim(),
+            createdAt: Date.now()
+          };
+          saveLocal('announcement', state.announcement);
+          state.adminAnnouncementText = '';
+          showToast('Global announcement broadcasted!');
+          render();
+        } else if (id === 'admin-reset-form' && isCurrentUserAdmin()) {
+          const target = state.users.find((u) => u.id === state.adminResetTargetId);
+          if (target && state.adminNewPassword.trim()) {
+            target.passwordHash = sha256Sync(state.adminNewPassword.trim());
+            saveLocal('users', state.users);
+            showToast(`Password reset for ${target.email}`);
+          }
+          state.adminResetTargetId = '';
+          state.adminNewPassword = '';
+          render();
+        }
+      });
+
+      // Double-tap / click on vertical clip video
+      let lastVideoTap = 0;
+      document.addEventListener('click', async (e) => {
+        const vid = e.target.closest('video[data-clip-id]');
+        if (vid) {
+          const clipId = vid.getAttribute('data-clip-id');
+          const now = Date.now();
+          if (now - lastVideoTap < 280) {
+            const me = getCurrentUser();
+            const post = state.posts.find((p) => p.id === clipId);
+            if (me && post && !(post.likes || []).includes(me.id)) {
+              post.likes = [...(post.likes || []), me.id];
+              saveLocal('posts', state.posts);
+              render();
+            }
+            const burst = document.getElementById('heart-burst-' + clipId);
+            if (burst) {
+              burst.classList.remove('hidden');
+              setTimeout(() => burst.classList.add('hidden'), 750);
+            }
+            lastVideoTap = 0;
+            return;
+          }
+          lastVideoTap = now;
+          if (vid.paused) vid.play().catch(() => {});
+          else vid.pause();
+          return;
+        }
+
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const me = getCurrentUser();
+
+        // Navigation
+        const nav = btn.getAttribute('data-nav');
+        if (nav) {
+          state.activeTab = nav;
+          if (nav === 'profile' && me) state.viewedProfileId = me.id;
+          if (nav === 'admin') window.location.hash = '#/admin';
+          render();
+          return;
+        }
+
+        const action = btn.getAttribute('data-action');
+        if (action === 'auth-mode-login') {
+          state.authMode = 'login';
+          state.authError = '';
+          render();
+        } else if (action === 'auth-mode-register') {
+          state.authMode = 'register';
+          state.authError = '';
+          render();
+        } else if (action === 'toggle-show-password') {
+          state.showPassword = !state.showPassword;
+          render();
+        } else if (action === 'open-forgot') {
+          state.forgotEmail = state.authEmail;
+          state.forgotModalOpen = true;
+          render();
+        } else if (action === 'close-forgot') {
+          state.forgotModalOpen = false;
+          render();
+        } else if (action === 'logout') {
+          state.currentUserId = '';
+          syncSessionStorage();
+          showToast('Signed out');
+          render();
+        } else if (action === 'toggle-session-persistence') {
+          state.keepSignedIn = !state.keepSignedIn;
+          syncSessionStorage();
+          showToast(state.keepSignedIn ? 'Persistent Session enabled' : 'Temporary Session enabled');
+          render();
+        } else if (action === 'dismiss-announcement') {
+          state.announcement = null;
+          saveLocal('announcement', null);
+          render();
+        } else if (action === 'open-composer') {
+          state.composerIsClip = state.activeTab === 'clips';
+          state.duetSourcePostId = '';
+          state.composerOpen = true;
+          render();
+        } else if (action === 'open-feed-composer') {
+          state.composerIsClip = false;
+          state.duetSourcePostId = '';
+          state.composerOpen = true;
+          render();
+        } else if (action === 'quick-sample-clip') {
+          state.composerIsClip = true;
+          state.composerMediaType = 'video';
+          state.composerMediaUrl = SAMPLE_CLIP_URLS[0].url;
+          state.composerOpen = true;
+          render();
+        } else if (action === 'close-composer') {
+          state.composerOpen = false;
+          state.duetSourcePostId = '';
+          render();
+        } else if (action === 'clear-composer-media') {
+          state.composerMediaType = 'none';
+          state.composerMediaUrl = '';
+          render();
+        } else if (action === 'clips-filter-following') {
+          state.clipsFilter = 'following';
+          render();
+        } else if (action === 'clips-filter-foryou') {
+          state.clipsFilter = 'foryou';
+          render();
+        } else if (action === 'toggle-clips-speed') {
+          state.clipsSpeed = state.clipsSpeed === 1 ? 2 : 1;
+          render();
+        } else if (action === 'toggle-clips-mute') {
+          state.clipsMuted = !state.clipsMuted;
+          render();
+        } else if (action === 'toggle-clear-mode') {
+          state.clipsClearMode = !state.clipsClearMode;
+          render();
+        } else if (action === 'close-comments') {
+          state.activeCommentPostId = '';
+          render();
+        } else if (action === 'clear-comment-gif') {
+          state.commentGifUrl = '';
+          render();
+        } else if (action === 'open-story-creator') {
+          state.storyCreatorOpen = true;
+          render();
+        } else if (action === 'close-story-creator') {
+          state.storyCreatorOpen = false;
+          render();
+        } else if (action === 'close-story-viewer') {
+          state.viewingStoryId = '';
+          render();
+        } else if (action === 'open-profile-editor' && me) {
+          state.editDisplayName = me.displayName || '';
+          state.editBio = me.bio || '';
+          state.editAvatar = me.avatar || DEFAULT_AVATAR;
+          state.editBannerUrl = me.bannerUrl || DEFAULT_BANNER;
+          state.editBannerType = me.bannerType || 'image';
+          state.editBannerLive = Boolean(me.bannerLive);
+          state.editingProfile = true;
+          render();
+        } else if (action === 'close-profile-editor') {
+          state.editingProfile = false;
+          render();
+        } else if (action === 'open-gaming-sync' && me) {
+          const g = me.gaming || {};
+          state.xboxInput = g.xbox || '';
+          state.psnInput = g.psn || '';
+          state.steamInput = g.steam || '';
+          state.selectedPlatform = g.activePlatform || 'Steam';
+          state.presenceInput = me.presence || 'In-Game';
+          state.selectedGameTitle = g.currentGame || '';
+          state.gameSearchResults = [];
+          state.activityCheckStatus = '';
+          state.gamingModalOpen = true;
+          render();
+        } else if (action === 'close-gaming-sync') {
+          state.gamingModalOpen = false;
+          render();
+        } else if (action === 'check-real-activity') {
+          state.checkingActivity = true;
+          state.activityCheckStatus = 'Checking live platform presence...';
+          render();
+          try {
+            if (state.selectedPlatform === 'Steam' && state.steamInput.trim()) {
+              const cleanSteam = state.steamInput.trim();
+              const is64 = /^7656119\d{10}$/.test(cleanSteam);
+              const xmlUrl = is64
+                ? `https://steamcommunity.com/profiles/${cleanSteam}/?xml=1`
+                : `https://steamcommunity.com/id/${encodeURIComponent(cleanSteam)}/?xml=1`;
+              const res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(xmlUrl)}`);
+              const xmlText = await res.text();
+              const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+              const persona = doc.querySelector('steamID')?.textContent?.trim();
+              const inGame = doc.querySelector('inGameInfo > gameName')?.textContent?.trim();
+              if (persona) {
+                if (inGame) {
+                  state.selectedGameTitle = inGame;
+                  state.presenceInput = 'In-Game';
+                  state.activityCheckStatus = `Verified Steam (${persona}): Currently playing "${inGame}"!`;
+                } else {
+                  state.presenceInput = 'Online';
+                  state.activityCheckStatus = `Verified Steam (${persona}): Online!`;
+                }
+                state.checkingActivity = false;
+                render();
+                return;
+              }
+            }
+            if (state.selectedPlatform === 'Xbox' && state.xboxInput.trim()) {
+              const res = await fetch(`https://playerdb.co/api/player/xbox/${encodeURIComponent(state.xboxInput.trim())}`);
+              const json = await res.json();
+              if (json?.success && json.data?.player) {
+                state.presenceInput = 'Online';
+                state.activityCheckStatus = `Verified Xbox Live Gamertag: ${json.data.player.username}`;
+                state.checkingActivity = false;
+                render();
+                return;
+              }
+            }
+            state.activityCheckStatus = 'Handle saved! Search a game title below or set your live status.';
+          } catch (err) {
+            state.activityCheckStatus = 'Handle saved! Search or type your current game title below.';
+          }
+          state.checkingActivity = false;
+          render();
+        } else if (action === 'search-steam-games') {
+          const q = state.gameSearchQuery.trim();
+          if (!q) return;
+          state.checkingActivity = true;
+          render();
+          try {
+            const url = `https://store.steampowered.com/api/storesearch/?term=${encodeURIComponent(q)}&l=english&cc=US`;
+            const res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`);
+            const data = await res.json();
+            if (data && Array.isArray(data.items) && data.items.length > 0) {
+              state.gameSearchResults = data.items.slice(0, 6);
+            } else {
+              state.selectedGameTitle = q;
+            }
+          } catch (err) {
+            state.selectedGameTitle = q;
+          }
+          state.checkingActivity = false;
+          render();
+        } else if (action === 'open-new-group') {
+          state.newGroupMemberIds = [];
+          state.newGroupMemberSearch = '';
+          state.newGroupModalOpen = true;
+          render();
+        } else if (action === 'close-new-group') {
+          state.newGroupModalOpen = false;
+          render();
+        } else if (action === 'open-group-info') {
+          const grp = state.groupChats.find((g) => g.id === state.selectedGroupId);
+          state.editingGroupName = grp ? grp.name : '';
+          state.groupInfoOpen = true;
+          render();
+        } else if (action === 'close-group-info') {
+          state.groupInfoOpen = false;
+          render();
+        } else if (action === 'leave-group' && me && state.selectedGroupId) {
+          const grp = state.groupChats.find((g) => g.id === state.selectedGroupId);
+          if (grp) {
+            grp.memberIds = (grp.memberIds || []).filter((id) => id !== me.id);
+            if (grp.memberIds.length === 0) {
+              state.groupChats = state.groupChats.filter((g) => g.id !== grp.id);
+            }
+            saveLocal('group_chats', state.groupChats);
+            showToast(`Left group "${grp.name}"`);
+          }
+          state.groupInfoOpen = false;
+          state.selectedGroupId = '';
+          state.chatMode = 'channel';
+          render();
+        } else if (action === 'open-new-channel') {
+          state.newChannelModalOpen = true;
+          render();
+        } else if (action === 'close-new-channel') {
+          state.newChannelModalOpen = false;
+          render();
+        } else if (action === 'close-squad-modal') {
+          state.squadModalOpen = false;
+          render();
+        } else if (action === 'clear-reply') {
+          state.replyingToMsgId = '';
+          render();
+        } else if (action === 'clear-chat-media') {
+          state.chatMediaType = 'none';
+          state.chatMediaUrl = '';
+          render();
+        } else if (action === 'toggle-voice-record') {
+          if (!state.isRecordingVoice) {
+            state.isRecordingVoice = true;
+            state.recordingSeconds = 0;
+            audioChunks = [];
+            recordInterval = setInterval(() => {
+              state.recordingSeconds += 1;
+              render();
+            }, 1000);
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+              navigator.mediaDevices
+                .getUserMedia({ audio: true })
+                .then((stream) => {
+                  mediaRecorder = new MediaRecorder(stream);
+                  mediaRecorder.ondataavailable = (ev) => {
+                    if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
+                  };
+                  mediaRecorder.onstop = () => {
+                    stream.getTracks().forEach((t) => t.stop());
+                    const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                    const reader = new FileReader();
+                    reader.onload = (ev) => {
+                      state.chatMediaType = 'audio';
+                      state.chatMediaUrl = ev.target.result;
+                      render();
+                    };
+                    reader.readAsDataURL(blob);
+                  };
+                  mediaRecorder.start();
+                })
+                .catch(() => {});
+            }
+            render();
+          } else {
+            clearInterval(recordInterval);
+            state.chatAudioDuration = Math.max(1, state.recordingSeconds);
+            state.isRecordingVoice = false;
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+              mediaRecorder.stop();
+            } else {
+              state.chatMediaType = 'audio';
+              state.chatMediaUrl = 'simulated_voice_note';
+            }
+            showToast(`Voice note ready (${state.chatAudioDuration}s)`);
+            render();
+          }
+        } else if (action === 'open-notifications' && me) {
+          state.notifDrawerOpen = true;
+          state.notifications.forEach((n) => {
+            if (n.userId === me.id) n.read = true;
+          });
+          saveLocal('notifications', state.notifications);
+          render();
+        } else if (action === 'close-notifications') {
+          state.notifDrawerOpen = false;
+          render();
+        } else if (action === 'close-admin-reset') {
+          state.adminResetTargetId = '';
+          render();
+        } else if (action === 'close-gif-modal') {
+          state.gifTarget = '';
+          render();
+        } else if (action === 'apply-custom-gif') {
+          if (state.customGifUrl.trim()) {
+            applySelectedGif(state.customGifUrl.trim());
+            state.customGifUrl = '';
+          }
+        }
+
+        // Data-attribute handlers
+        const sampleIdx = btn.getAttribute('data-sample-clip');
+        if (sampleIdx !== null) {
+          const sample = SAMPLE_CLIP_URLS[Number(sampleIdx)];
+          if (sample) {
+            state.composerMediaType = 'video';
+            state.composerMediaUrl = sample.url;
+            state.composerIsClip = true;
+            render();
+          }
+        }
+
+        const likePostId = btn.getAttribute('data-like-post');
+        if (likePostId && me) {
+          const p = state.posts.find((x) => x.id === likePostId);
+          if (p) {
+            p.likes = p.likes || [];
+            if (p.likes.includes(me.id)) {
+              p.likes = p.likes.filter((id) => id !== me.id);
+            } else {
+              p.likes.push(me.id);
+              pushNotification(p.authorId, 'like', `@${me.username} liked your post`, 'clips');
+            }
+            saveLocal('posts', state.posts);
+            render();
+          }
+        }
+
+        const commentPostId = btn.getAttribute('data-comment-post');
+        if (commentPostId) {
+          state.activeCommentPostId = commentPostId;
+          render();
+        }
+
+        const repostId = btn.getAttribute('data-repost-post');
+        if (repostId && me) {
+          const orig = state.posts.find((p) => p.id === repostId);
+          if (orig) {
+            state.posts.unshift({
+              id: 'post_' + Date.now(),
+              authorId: me.id,
+              text: orig.text,
+              mediaUrl: orig.mediaUrl,
+              mediaType: orig.mediaType,
+              isClip: orig.isClip,
+              soundTitle: orig.soundTitle,
+              repostOf: { postId: orig.id, originalAuthorId: orig.authorId },
+              likes: [],
+              reposts: [],
+              views: 1,
+              comments: [],
+              createdAt: Date.now()
+            });
+            orig.reposts = Array.from(new Set([...(orig.reposts || []), me.id]));
+            saveLocal('posts', state.posts);
+            pushNotification(orig.authorId, 'repost', `@${me.username} reposted your post`, 'feed');
+            showToast('Reposted to your followers!');
+            render();
+          }
+        }
+
+        const duetId = btn.getAttribute('data-duet-post');
+        if (duetId) {
+          state.duetSourcePostId = duetId;
+          state.composerIsClip = true;
+          state.composerMediaType = 'video';
+          state.composerMediaUrl = SAMPLE_CLIP_URLS[1].url;
+          state.composerOpen = true;
+          render();
+        }
+
+        const soundPostId = btn.getAttribute('data-sound-post');
+        if (soundPostId) {
+          const p = state.posts.find((x) => x.id === soundPostId);
+          if (p) {
+            state.composerSoundTitle = p.soundTitle || 'Original Sound';
+            state.composerIsClip = true;
+            state.composerOpen = true;
+            render();
+          }
+        }
+
+        const followUserId = btn.getAttribute('data-follow-user');
+        if (followUserId && me && followUserId !== me.id) {
+          const target = state.users.find((u) => u.id === followUserId);
+          if (target) {
+            me.following = me.following || [];
+            target.followers = target.followers || [];
+            if (me.following.includes(target.id)) {
+              me.following = me.following.filter((id) => id !== target.id);
+              target.followers = target.followers.filter((id) => id !== me.id);
+            } else {
+              me.following.push(target.id);
+              target.followers.push(me.id);
+              pushNotification(target.id, 'follow', `@${me.username} started following you`, 'profile');
+            }
+            saveLocal('users', state.users);
+            render();
+          }
+        }
+
+        const viewProfileId = btn.getAttribute('data-view-profile');
+        if (viewProfileId) {
+          state.viewedProfileId = viewProfileId;
+          state.activeTab = 'profile';
+          render();
+        }
+
+        const dmUserId = btn.getAttribute('data-dm-user');
+        if (dmUserId) {
+          state.chatMode = 'dm';
+          state.selectedDmUserId = dmUserId;
+          state.activeTab = 'chat';
+          render();
+        }
+
+        const feedFilter = btn.getAttribute('data-feed-filter');
+        if (feedFilter) {
+          state.feedFilter = feedFilter;
+          render();
+        }
+
+        const storyType = btn.getAttribute('data-story-type');
+        if (storyType) {
+          state.storyMediaType = storyType;
+          render();
+        }
+
+        const viewStoryId = btn.getAttribute('data-view-story');
+        if (viewStoryId) {
+          state.viewingStoryId = viewStoryId;
+          render();
+        }
+
+        const chatMode = btn.getAttribute('data-chat-mode');
+        if (chatMode) {
+          state.chatMode = chatMode;
+          if (chatMode === 'group' && !state.selectedGroupId && me) {
+            const firstGrp = state.groupChats.find((g) => (g.memberIds || []).includes(me.id));
+            if (firstGrp) state.selectedGroupId = firstGrp.id;
+          }
+          if (chatMode === 'dm' && !state.selectedDmUserId && me) {
+            const firstOther = state.users.find((u) => u.id !== me.id);
+            if (firstOther) state.selectedDmUserId = firstOther.id;
+          }
+          render();
+        }
+
+        const selCh = btn.getAttribute('data-select-channel');
+        if (selCh) {
+          state.selectedChannelId = selCh;
+          render();
+        }
+
+        const selGrp = btn.getAttribute('data-select-group');
+        if (selGrp) {
+          state.selectedGroupId = selGrp;
+          render();
+        }
+
+        const selDm = btn.getAttribute('data-select-dm');
+        if (selDm) {
+          state.selectedDmUserId = selDm;
+          render();
+        }
+
+        const grpIcon = btn.getAttribute('data-group-icon');
+        if (grpIcon) {
+          state.newGroupIcon = grpIcon;
+          render();
+        }
+
+        const grpColor = btn.getAttribute('data-group-color');
+        if (grpColor) {
+          state.newGroupColor = grpColor;
+          render();
+        }
+
+        const toggleGrpMember = btn.getAttribute('data-toggle-group-member');
+        if (toggleGrpMember) {
+          if (state.newGroupMemberIds.includes(toggleGrpMember)) {
+            state.newGroupMemberIds = state.newGroupMemberIds.filter((id) => id !== toggleGrpMember);
+          } else {
+            state.newGroupMemberIds.push(toggleGrpMember);
+          }
+          render();
+        }
+
+        const addGrpMember = btn.getAttribute('data-add-group-member');
+        if (addGrpMember && state.selectedGroupId) {
+          const grp = state.groupChats.find((g) => g.id === state.selectedGroupId);
+          if (grp && !(grp.memberIds || []).includes(addGrpMember)) {
+            grp.memberIds.push(addGrpMember);
+            saveLocal('group_chats', state.groupChats);
+            showToast('Member added to group!');
+            render();
+          }
+        }
+
+        const openSquadScope = btn.getAttribute('data-open-squad');
+        if (openSquadScope) {
+          state.squadTargetScope = openSquadScope;
+          state.squadModalOpen = true;
+          render();
+        }
+
+        const joinSquadId = btn.getAttribute('data-join-squad');
+        if (joinSquadId && me) {
+          const sq = state.squads.find((s) => s.id === joinSquadId);
+          if (sq) {
+            sq.members = sq.members || [];
+            if (sq.members.includes(me.id)) {
+              sq.members = sq.members.filter((id) => id !== me.id);
+            } else if (sq.members.length < sq.maxPlayers) {
+              sq.members.push(me.id);
+              pushNotification(sq.hostId, 'squad', `@${me.username} joined your ${sq.game} squad!`, 'chat');
+              showToast(`Joined ${sq.game} squad!`);
+            } else {
+              showToast('Squad lobby is full');
+            }
+            saveLocal('squads', state.squads);
+            render();
+          }
+        }
+
+        const reactMsgId = btn.getAttribute('data-react-msg');
+        if (reactMsgId && me) {
+          const em = btn.getAttribute('data-react-emoji');
+          const msg = state.messages.find((m) => m.id === reactMsgId);
+          if (msg && em) {
+            msg.reactions = msg.reactions || {};
+            const arr = msg.reactions[em] || [];
+            msg.reactions[em] = arr.includes(me.id) ? arr.filter((id) => id !== me.id) : [...arr, me.id];
+            if (msg.reactions[em].length === 0) delete msg.reactions[em];
+            saveLocal('messages', state.messages);
+            render();
+          }
+        }
+
+        const replyMsgId = btn.getAttribute('data-reply-msg');
+        if (replyMsgId) {
+          state.replyingToMsgId = replyMsgId;
+          render();
+        }
+
+        const gamingPlat = btn.getAttribute('data-gaming-plat');
+        if (gamingPlat) {
+          state.selectedPlatform = gamingPlat;
+          render();
+        }
+
+        const pickGame = btn.getAttribute('data-pick-game');
+        if (pickGame) {
+          state.selectedGameTitle = pickGame;
+          state.presenceInput = 'In-Game';
+          state.gameSearchResults = [];
+          render();
+        }
+
+        const notifNav = btn.getAttribute('data-notif-nav');
+        if (notifNav) {
+          state.notifDrawerOpen = false;
+          state.activeTab = notifNav;
+          render();
+        }
+
+        const adminResetId = btn.getAttribute('data-admin-reset');
+        if (adminResetId) {
+          state.adminResetTargetId = adminResetId;
+          state.adminNewPassword = '';
+          render();
+        }
+
+        const adminVerifyId = btn.getAttribute('data-admin-verify');
+        if (adminVerifyId && isCurrentUserAdmin()) {
+          const u = state.users.find((x) => x.id === adminVerifyId);
+          if (u) {
+            u.verified = !u.verified;
+            saveLocal('users', state.users);
+            render();
+          }
+        }
+
+        const supportReplyEmail = btn.getAttribute('data-support-reply-send');
+        if (supportReplyEmail && isCurrentUserAdmin()) {
+          const inp = document.querySelector(`input[data-support-reply-input="${CSS.escape(supportReplyEmail)}"]`);
+          const val = inp ? inp.value.trim() : '';
+          if (val) {
+            state.supportChats.push({
+              id: 'sup_' + Date.now(),
+              userEmail: supportReplyEmail,
+              senderRole: 'admin',
+              text: val,
+              createdAt: Date.now()
+            });
+            saveLocal('support_chats', state.supportChats);
+            showToast(`Reply sent to ${supportReplyEmail}`);
+            render();
+          }
+        }
+
+        const openGifTarget = btn.getAttribute('data-open-gif');
+        if (openGifTarget) {
+          state.gifTarget = openGifTarget;
+          state.gifQuery = '';
+          render();
+        }
+
+        const pickedGif = btn.getAttribute('data-pick-gif');
+        if (pickedGif) {
+          applySelectedGif(pickedGif);
+        }
+      });
+
+      function applySelectedGif(url) {
+        if (state.gifTarget === 'composer') {
+          state.composerMediaType = 'gif';
+          state.composerMediaUrl = url;
+        } else if (state.gifTarget === 'chat') {
+          state.chatMediaType = 'gif';
+          state.chatMediaUrl = url;
+        } else if (state.gifTarget === 'comment') {
+          state.commentGifUrl = url;
+        } else if (state.gifTarget === 'banner') {
+          state.editBannerType = 'gif';
+          state.editBannerUrl = url;
+          state.editBannerLive = true;
+        } else if (state.gifTarget === 'story') {
+          state.storyMediaType = 'gif';
+          state.storyMediaUrl = url;
+        }
+        state.gifTarget = '';
+        render();
+      }
+
+      window.addEventListener('hashchange', () => {
+        if (window.location.hash === '#/admin' && isCurrentUserAdmin()) {
+          state.activeTab = 'admin';
+          render();
+        }
+      });
+
+      // Boot immediately on DOMContentLoaded
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', render);
+      } else {
+        render();
+      }
+    })();
+  </script>
+</body>
+</html>
